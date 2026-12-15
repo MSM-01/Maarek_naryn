@@ -1,0 +1,16 @@
+node_modules
+dist
+.vite
+.env
+.env.*
+server/.env
+server/node_modules
+server/dist
+.DS_Store
+!.env.example
+.claude
+
+# Исходники от заказчика (не нужны сайту)
+*.ogg
+WhatsApp Image*
+*.pdf

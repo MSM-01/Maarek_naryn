@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum OrderStatus {
+  CREATED
+  PAID
+  SENT_TO_POS
+  POS_ERROR
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  NOT_SENT
+  QUEUED
+  SENDING
+  ACCEPTED
+  ERROR
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  sessions     AdminSession[]
+}
+
+model AdminSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  adminId   String
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+model Category {
+  id             String    @id @default(cuid())
+  externalId     String?   @unique
+  nameRu         String
+  nameKy         String    @default("")
+  nameEn         String
+  nameZh         String    @default("")
+  /// Фото раздела для карусели на главной.
+  imageUrl       String?
+  sortOrder      Int       @default(0)
+  active         Boolean   @default(true)
+  products       Product[]
+  updatedAt      DateTime  @updatedAt
+}
+
+model Product {
+  id             String    @id @default(cuid())
+  externalId     String?   @unique
+  categoryId     String
+  category       Category  @relation(fields: [categoryId], references: [id])
+  nameRu         String
+  nameKy         String    @default("")
+  nameEn         String
+  nameZh         String    @default("")
+  descriptionRu  String    @default("")
+  descriptionKy  String    @default("")
+  descriptionEn  String    @default("")
+  descriptionZh  String    @default("")
+  /// Для блюд с вариантами порции — минимальная цена (показывается как «от …»).
+  priceKgs       Int
+  imageUrl       String?
+  available      Boolean   @default(true)
+  active         Boolean   @default(true)
+  /// Значки блюда: вегетарианское, острое, хит продаж.
+  vegetarian     Boolean   @default(false)
+  spicy          Boolean   @default(false)
+  popular        Boolean   @default(false)
+  sortOrder      Int       @default(0)
+  updatedAt      DateTime  @updatedAt
+}
+
+model Image {
+  id        String   @id @default(cuid())
+  mimeType  String
+  data      Bytes
+  createdAt DateTime @default(now())
+}
+
+model DiningTable {
+  id         String  @id @default(cuid())
+  number     Int     @unique
+  active     Boolean @default(true)
+  /// FREE | PREPARING | BUSY — состояние стола в зале (его меняет официант).
+  hallStatus String  @default("FREE")
+  /// Необязательное название (например «Топчан») и вместимость.
+  name       String?
+  seatsMin   Int?
+  seatsMax   Int?
+  /// Фото стола для страницы брони.
+  imageUrl   String?
+  orders     Order[]
+}
+
+model Waiter {
+  id           String          @id @default(cuid())
+  username     String          @unique
+  displayName  String
+  passwordHash String
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  sessions     WaiterSession[]
+  orders       Order[]
+}
+
+model WaiterSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  waiterId  String
+  waiter    Waiter   @relation(fields: [waiterId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([waiterId])
+  @@index([expiresAt])
+}
+
+/// Бронь стола с сайта. status: NEW | CONFIRMED | CANCELLED.
+model Reservation {
+  id            String   @id @default(cuid())
+  name          String
+  phone         String
+  guests        Int
+  comment       String   @default("")
+  startsAt      DateTime
+  durationMin   Int      @default(120)
+  tableNumbers  Int[]
+  /// Предзаказ блюд к брони: [{ id, name, qty, price }]. Цены берутся из меню на сервере.
+  preorder      Json?
+  status        String   @default("NEW")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([startsAt])
+}
+
+model Order {
+  id                String         @id @default(cuid())
+  publicNumber      String         @unique
+  tableId           String?
+  table             DiningTable?   @relation(fields: [tableId], references: [id])
+  tableNumber       Int?
+  waiterId          String?
+  waiter            Waiter?        @relation(fields: [waiterId], references: [id], onDelete: SetNull)
+  /// Ключ заказа гостя из QR («номер|время»): повторное сканирование не создаёт дубль.
+  sourceRef         String?        @unique
+  customerComment   String         @default("")
+  subtotalKgs       Int
+  totalKgs          Int
+  paymentStatus     PaymentStatus  @default(PENDING)
+  orderStatus       OrderStatus    @default(CREATED)
+  deliveryStatus    DeliveryStatus @default(NOT_SENT)
+  paymentProviderId String?        @unique
+  palomaOrderId     String?        @unique
+  paidAt            DateTime?
+  sentToPalomaAt    DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  items             OrderItem[]
+  events            IntegrationEvent[]
+
+  @@index([waiterId])
+}
+
+model OrderItem {
+  id              String  @id @default(cuid())
+  orderId         String
+  order           Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId       String
+  externalProductId String?
+  nameRu          String
+  nameEn          String
+  quantity        Int
+  unitPriceKgs    Int
+  lineTotalKgs    Int
+  /// Блюдо уже отдано гостю (отметка официанта).
+  served          Boolean @default(false)
+}
+
+model IntegrationEvent {
+  id          String   @id @default(cuid())
+  orderId     String?
+  order       Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  provider    String
+  eventType   String
+  idempotencyKey String @unique
+  status      String
+  requestJson Json?
+  responseJson Json?
+  error       String?
+  createdAt   DateTime @default(now())
+}
+
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String
+  externalId  String
+  receivedAt  DateTime @default(now())
+  processedAt DateTime?
+  @@unique([provider, externalId])
+}
