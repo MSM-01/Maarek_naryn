@@ -92,8 +92,15 @@ model Product {
   vegetarian     Boolean   @default(false)
   spicy          Boolean   @default(false)
   popular        Boolean   @default(false)
+  /// Блюдо с несколькими размерами = несколько строк с одним groupId (у каждой своя цена).
+  /// size — подпись размера {ru, ky, en, zh}; у блюда без размеров groupId и size пусты.
+  groupId        String?
+  size           Json?
+  /// Номер блюда в категории (1 — первое). У всех размеров одного блюда он одинаковый.
   sortOrder      Int       @default(0)
   updatedAt      DateTime  @updatedAt
+
+  @@index([groupId])
 }
 
 model Image {

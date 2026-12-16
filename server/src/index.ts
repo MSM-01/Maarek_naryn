@@ -11,6 +11,8 @@ import { GoPayProvider } from './integrations/gopay.js';
 import { Paloma365Adapter } from './integrations/paloma.js';
 import { registerWaiterRoutes } from './waiters.js';
 import { registerReservationRoutes } from './reservations.js';
+import { DishNotFoundError, deleteDish, productSchema, saveDish } from './dishes.js';
+import { fullNameEn, fullNameRu, parseSize } from './catalog.js';
 import { translateMenuText, TranslationRateLimitError, TranslationUnavailableError } from './integrations/translate.js';
 
 const app = express();
@@ -219,10 +221,22 @@ app.get('/api/menu', async (_req, res) => {
         name: l10n(category.nameRu, category.nameKy, category.nameEn, category.nameZh),
         image: category.imageUrl ?? '',
       })),
-      products: products.map((product) => ({
+      products: products.map((product) => {
+        const size = parseSize(product.size);
+        const baseName = l10n(product.nameRu, product.nameKy, product.nameEn, product.nameZh);
+        return {
         id: product.externalId ?? product.id,
         category: product.category.externalId ?? product.category.id,
-        name: l10n(product.nameRu, product.nameKy, product.nameEn, product.nameZh),
+        // name — полное название позиции («Лагман, 0,5 порции»): его видят корзина, чек и официанты.
+        name: size
+          ? l10n(
+              `${baseName.ru}, ${size.ru}`,
+              `${baseName.ky}, ${size.ky}`,
+              `${baseName.en}, ${size.en}`,
+              `${baseName.zh} ${size.zh}`,
+            )
+          : baseName,
+        ...(size ? { groupId: product.groupId, baseName, size } : {}),
         description: l10n(product.descriptionRu, product.descriptionKy, product.descriptionEn, product.descriptionZh),
         price: product.priceKgs,
         image: product.imageUrl ?? '',
@@ -230,7 +244,8 @@ app.get('/api/menu', async (_req, res) => {
         vegetarian: product.vegetarian,
         spicy: product.spicy,
         popular: product.popular,
-      })),
+        };
+      }),
     });
   } catch (error) {
     console.error('menu.list', error);
@@ -248,25 +263,6 @@ const categorySchema = z.object({
   sortOrder: z.number().int().min(0).max(10_000),
 });
 
-const productSchema = z.object({
-  categoryId: z.string().min(1),
-  nameRu: z.string().trim().min(1).max(160),
-  nameKy: z.string().trim().max(160).default(''),
-  nameEn: z.string().trim().min(1).max(160),
-  nameZh: z.string().trim().max(160).default(''),
-  descriptionRu: z.string().max(2000),
-  descriptionKy: z.string().max(2000).default(''),
-  descriptionEn: z.string().max(2000),
-  descriptionZh: z.string().max(2000).default(''),
-  priceKgs: z.number().int().min(1).max(10_000_000),
-  imageUrl: z.string().trim().max(1000).nullable(),
-  available: z.boolean(),
-  active: z.boolean(),
-  vegetarian: z.boolean().default(false),
-  spicy: z.boolean().default(false),
-  popular: z.boolean().default(false),
-  sortOrder: z.number().int().min(0).max(10_000),
-});
 
 const translateSchema = z.object({
   nameRu: z.string().trim().min(1).max(160),
@@ -356,17 +352,19 @@ app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => {
   }
 });
 
+function dishError(res: express.Response, error: unknown, fallback: string) {
+  if (error instanceof DishNotFoundError) return res.status(404).json({ error: 'Блюдо не найдено.' });
+  console.error('admin.product', error);
+  return res.status(400).json({ error: fallback });
+}
+
 app.post('/api/admin/products', requireAdmin, async (req, res) => {
   const parsed = productSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Проверьте данные блюда и цену.' });
+  if (!parsed.success) return res.status(400).json({ error: 'Проверьте данные блюда, цену и размеры.' });
   try {
-    const product = await prisma.product.create({
-      data: { ...parsed.data, externalId: `dish-${randomBytes(8).toString('hex')}` },
-    });
-    res.status(201).json(product);
+    res.status(201).json({ id: await saveDish(null, parsed.data) });
   } catch (error) {
-    console.error('admin.product.create', error);
-    res.status(400).json({ error: 'Не удалось добавить блюдо. Проверьте категорию.' });
+    dishError(res, error, 'Не удалось добавить блюдо. Проверьте категорию.');
   }
 });
 
@@ -374,13 +372,11 @@ app.put('/api/admin/products/:id', requireAdmin, async (req, res) => {
   const id = getRouteId(req, res);
   if (!id) return;
   const parsed = productSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Проверьте данные блюда и цену.' });
+  if (!parsed.success) return res.status(400).json({ error: 'Проверьте данные блюда, цену и размеры.' });
   try {
-    const product = await prisma.product.update({ where: { id }, data: parsed.data });
-    res.json(product);
+    res.json({ id: await saveDish(id, parsed.data) });
   } catch (error) {
-    console.error('admin.product.update', error);
-    res.status(400).json({ error: 'Не удалось сохранить блюдо. Проверьте категорию.' });
+    dishError(res, error, 'Не удалось сохранить блюдо. Проверьте категорию.');
   }
 });
 
@@ -388,11 +384,12 @@ app.delete('/api/admin/products/:id', requireAdmin, async (req, res) => {
   const id = getRouteId(req, res);
   if (!id) return;
   try {
-    await prisma.product.delete({ where: { id } });
+    await deleteDish(id);
     res.status(204).end();
   } catch (error) {
+    if (error instanceof DishNotFoundError) return res.status(404).json({ error: 'Блюдо не найдено.' });
     console.error('admin.product.delete', error);
-    res.status(404).json({ error: 'Блюдо не найдено.' });
+    res.status(500).json({ error: 'Не удалось удалить блюдо.' });
   }
 });
 
@@ -430,8 +427,8 @@ app.post('/api/orders', async (req, res) => {
       lines.push({
         productId: p.id,
         externalProductId: p.externalId,
-        nameRu: p.nameRu,
-        nameEn: p.nameEn,
+        nameRu: fullNameRu(p),
+        nameEn: fullNameEn(p),
         quantity: item.quantity,
         unitPriceKgs: unitPrice,
         lineTotalKgs: unitPrice * item.quantity,

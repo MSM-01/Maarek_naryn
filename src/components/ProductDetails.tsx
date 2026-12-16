@@ -14,13 +14,18 @@ interface Props {
   onClose: () => void;
 }
 
-export default function ProductDetails({ product, onClose }: Props) {
+export default function ProductDetails({ product: card, onClose }: Props) {
   const { t, tr, money } = useI18n();
   const [qty, setQty] = useState(1);
+  const sizes = card.sizes;
+  // Блюдо с размерами: по умолчанию выбран самый дешёвый из доступных.
+  const [sizeId, setSizeId] = useState(card.id);
+  const product = sizes?.find((size) => size.id === sizeId) ?? card;
   const inCart = useCart((s) => s.lines[product.id] ?? 0);
   const add = useCart((s) => s.add);
   const showToast = useToast((s) => s.show);
-  const name = tr(product.name);
+  const name = tr(card.name);
+  const addedName = tr(product.name);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -39,7 +44,7 @@ export default function ProductDetails({ product, onClose }: Props) {
       return;
     }
     add(product.id, qty);
-    showToast(t('product.added', { name }));
+    showToast(t('product.added', { name: addedName }));
     onClose();
   };
 
@@ -67,6 +72,31 @@ export default function ProductDetails({ product, onClose }: Props) {
                 {money(product.price)}
               </p>
             </div>
+            {sizes && (
+              <div className="mt-4" role="radiogroup" aria-label={t('product.size')}>
+                <p className="mb-2 text-sm font-bold text-mute">{t('product.size')}</p>
+                <div className="flex flex-wrap gap-2">
+                  {sizes.map((size) => {
+                    const active = size.id === product.id;
+                    return (
+                      <button
+                        key={size.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setSizeId(size.id)}
+                        className={`rounded-2xl border-[1.5px] px-4 py-2 text-left transition ${
+                          active ? 'border-brand bg-brand/10 text-brand' : 'border-line bg-surface'
+                        } ${size.available === false ? 'opacity-50' : ''}`}
+                      >
+                        <span className="block text-sm font-extrabold">{size.size ? tr(size.size) : ''}</span>
+                        <span className="block text-sm font-semibold tabular-nums">{money(size.price)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <DishBadges
               showLabels
               vegetarian={product.vegetarian}

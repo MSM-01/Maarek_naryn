@@ -1,3 +1,4 @@
+import { fullNameRu } from './catalog.js';
 import type { Express, Request, RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -215,10 +216,10 @@ export function registerReservationRoutes(app: Express, requireAdmin: RequestHan
           return res.status(409).json({ error: 'Некоторых блюд из предзаказа нет в меню. Обновите страницу и попробуйте снова.' });
         }
         const unavailable = keys.map((key) => byKey.get(key)!).find((p) => !p.available);
-        if (unavailable) return res.status(409).json({ error: `Блюда «${unavailable.nameRu}» сейчас нет в наличии.` });
+        if (unavailable) return res.status(409).json({ error: `Блюда «${fullNameRu(unavailable)}» сейчас нет в наличии.` });
         preorder = keys.map((key) => {
           const p = byKey.get(key)!;
-          return { id: p.externalId ?? p.id, name: p.nameRu, qty: wanted.get(key)!, price: p.priceKgs };
+          return { id: p.externalId ?? p.id, name: fullNameRu(p), qty: wanted.get(key)!, price: p.priceKgs };
         });
       }
 

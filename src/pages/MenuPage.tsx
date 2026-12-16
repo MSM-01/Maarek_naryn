@@ -1,3 +1,4 @@
+import { groupProducts } from '../lib/groupProducts';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarCheck, Search, SearchX, X } from 'lucide-react';
@@ -41,12 +42,13 @@ export default function MenuPage() {
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    return products.filter((p) =>
+    return groupProducts(products).filter((p) =>
       [
         p.name.ru,
         p.name.ky,
         p.name.en,
         p.name.zh,
+        p.baseName?.ru,
         p.description.ru,
         p.description.ky,
         p.description.en,
@@ -153,7 +155,7 @@ export default function MenuPage() {
           )
         ) : (
           categories.map((c) => {
-            const items = products.filter((p) => p.category === c.id);
+            const items = groupProducts(products.filter((p) => p.category === c.id));
             if (items.length === 0) return null;
             return (
               <section key={c.id} id={`cat-${c.id}`} className="pt-7">

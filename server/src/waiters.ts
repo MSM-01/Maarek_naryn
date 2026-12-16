@@ -1,3 +1,4 @@
+import { fullNameEn, fullNameRu } from './catalog.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -362,7 +363,7 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       // Заказ, набранный официантом вручную, — только доступные блюда.
       if (!existing && !sourceRef) {
         const unavailable = products.find((product) => !product.available);
-        if (unavailable) return res.status(409).json({ error: `Блюда «${unavailable.nameRu}» сейчас нет в наличии.` });
+        if (unavailable) return res.status(409).json({ error: `Блюда «${fullNameRu(unavailable)}» сейчас нет в наличии.` });
       }
 
       const unique = new Map<string, { product: (typeof products)[number]; qty: number }>();
@@ -373,8 +374,8 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       const lines = [...unique.values()].map(({ product, qty }) => ({
         productId: product.id,
         externalProductId: product.externalId,
-        nameRu: product.nameRu,
-        nameEn: product.nameEn,
+        nameRu: fullNameRu(product),
+        nameEn: fullNameEn(product),
         quantity: qty,
         unitPriceKgs: product.priceKgs,
         lineTotalKgs: product.priceKgs * qty,

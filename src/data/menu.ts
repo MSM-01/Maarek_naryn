@@ -31,6 +31,13 @@ export interface Product {
   vegetarian?: boolean;
   spicy?: boolean;
   popular?: boolean;
+  /** Блюдо с размерами — одна позиция на каждый размер (у каждого свой id и цена). */
+  groupId?: string;
+  /** Название без размера и подпись размера (name — полное: «Лагман, 0,5 порции»). */
+  baseName?: L10n;
+  size?: L10n;
+  /** Только у карточки на сайте: все размеры блюда по возрастанию цены (см. groupProducts). */
+  sizes?: Product[];
 }
 
 const L = (ru: string, ky: string, en: string, zh: string): L10n => ({ ru, ky, en, zh });
