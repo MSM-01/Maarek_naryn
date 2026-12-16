@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ImagePlus, LogOut, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminBookings from '../components/AdminBookings';
@@ -22,7 +22,16 @@ interface AdminCategory {
   sortOrder: number;
 }
 
+interface SizeL10n {
+  ru: string;
+  ky: string;
+  en: string;
+  zh: string;
+}
+
 interface AdminProduct {
+  groupId?: string | null;
+  size?: SizeL10n | null;
   id: string;
   categoryId: string;
   category: { nameRu: string };
@@ -59,7 +68,26 @@ interface CategoryForm {
   sortOrder: number;
 }
 
+/** Размер блюда в форме. id есть у уже сохранённого размера, translated — его прежние переводы. */
+interface SizeForm {
+  id?: string;
+  label: string;
+  price: string;
+  translated?: SizeL10n | null;
+}
+
+/** Блюдо в списке: одна запись на блюдо, даже если у него несколько размеров. */
+interface Dish extends AdminProduct {
+  rows: AdminProduct[];
+  /** Номер блюда в своей категории (с 1). */
+  position: number;
+}
+
 interface ProductForm {
+  /** Размеры и цены. Пусто — обычное блюдо с одной ценой. */
+  sizes: SizeForm[];
+  /** Номер в категории: пусто — в конец. */
+  position: string;
   categoryId: string;
   nameRu: string;
   nameKy: string;
@@ -159,8 +187,30 @@ async function translateForSave<T extends TextFields>(form: T, original?: TextFi
   }
 }
 
+/** Переводит подписи размеров («0,5 порции» → English, кыргызча, 中文). Уже переведённые и неизменённые не трогаем. */
+async function translateSizes(sizes: { id?: string; label: string; priceKgs: number; translated?: SizeL10n | null }[]) {
+  const result: { id?: string; label: SizeL10n; priceKgs: number }[] = [];
+  for (const size of sizes) {
+    let label: SizeL10n = { ru: size.label, ky: '', en: '', zh: '' };
+    if (size.translated && size.translated.ru === size.label && size.translated.en) {
+      label = size.translated;
+    } else {
+      try {
+        const translation = await requestTranslation(size.label);
+        label = { ru: size.label, ky: translation.nameKy, en: translation.nameEn, zh: translation.nameZh };
+      } catch {
+        /* без перевода на сайте покажется русская подпись */
+      }
+    }
+    result.push({ id: size.id, label, priceKgs: size.priceKgs });
+  }
+  return result;
+}
+
 const blankCategory: CategoryForm = { imageUrl: '', nameRu: '', nameKy: '', nameEn: '', nameZh: '', active: true, sortOrder: 0 };
 const blankProduct = (categoryId = ''): ProductForm => ({
+  sizes: [],
+  position: '',
   categoryId,
   nameRu: '',
   nameKy: '',
@@ -305,12 +355,22 @@ export default function AdminPage() {
     event.preventDefault();
     await runAction(async () => {
       const original = catalog.products.find((product) => product.id === editingProductId);
+      const sizes = productForm.sizes.map((size) => ({ ...size, label: size.label.trim(), priceKgs: Number(size.price) }));
+      if (sizes.some((size) => !size.label || !(size.priceKgs >= 1))) {
+        throw new Error('У каждого размера нужны название (например «0,5 порции») и цена.');
+      }
+      if (sizes.length === 0 && !(productForm.priceKgs >= 1)) throw new Error('Укажите цену блюда или добавьте размеры.');
       const { form, warning } = await translateForSave(productForm, original);
       if (form !== productForm) setProductForm(form);
+      const translatedSizes = await translateSizes(sizes);
+      const { sizes: _sizes, position, ...fields } = form;
       await apiRequest(`/admin/products${editingProductId ? `/${editingProductId}` : ''}`, {
         method: editingProductId ? 'PUT' : 'POST',
         body: JSON.stringify({
-          ...form,
+          ...fields,
+          priceKgs: translatedSizes.length > 0 ? undefined : form.priceKgs,
+          sizes: translatedSizes,
+          position: position.trim() ? Number(position) : null,
           imageUrl: form.imageUrl.trim() || null,
         }),
       });
@@ -390,17 +450,39 @@ export default function AdminPage() {
     setEditingCategoryId(category.id);
   };
 
+  const dishes = useMemo<Dish[]>(() => {
+    const byKey = new Map<string, AdminProduct[]>();
+    for (const product of catalog.products) {
+      const key = product.groupId ?? product.id;
+      const rows = byKey.get(key);
+      if (rows) rows.push(product);
+      else byKey.set(key, [product]);
+    }
+    const counters = new Map<string, number>();
+    return [...byKey.values()].map((rows) => {
+      const sorted = [...rows].sort((x, y) => x.priceKgs - y.priceKgs);
+      const position = (counters.get(rows[0].categoryId) ?? 0) + 1;
+      counters.set(rows[0].categoryId, position);
+      return { ...rows[0], priceKgs: sorted[0].priceKgs, rows: sorted, position };
+    });
+  }, [catalog.products]);
+
   const searchNeedle = dishSearch.trim().toLowerCase().replace(/ё/g, 'е');
   const visibleProducts = searchNeedle
-    ? catalog.products.filter((product) =>
+    ? dishes.filter((product) =>
         [product.nameRu, product.nameEn, product.nameKy, product.nameZh, product.category.nameRu]
           .filter(Boolean)
           .some((value) => value!.toLowerCase().replace(/ё/g, 'е').includes(searchNeedle)),
       )
-    : catalog.products;
+    : dishes;
 
-  const editProduct = (product: AdminProduct) => {
+  const editProduct = (product: Dish) => {
+    const grouped = Boolean(product.groupId);
     setProductForm({
+      sizes: grouped
+        ? product.rows.map((row) => ({ id: row.id, label: row.size?.ru ?? '', price: String(row.priceKgs), translated: row.size ?? null }))
+        : [],
+      position: String(product.position),
       categoryId: product.categoryId,
       nameRu: product.nameRu,
       nameKy: product.nameKy ?? '',
@@ -425,7 +507,7 @@ export default function AdminPage() {
     productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const updateProduct = async (product: AdminProduct, changes: Partial<ProductForm>, successMessage: string) => {
+  const updateProduct = async (product: Dish, changes: Partial<ProductForm>, successMessage: string) => {
     await runAction(async () => {
       await apiRequest(`/admin/products/${product.id}`, {
         method: 'PUT',
@@ -439,14 +521,15 @@ export default function AdminPage() {
           descriptionKy: product.descriptionKy ?? '',
           descriptionEn: product.descriptionEn,
           descriptionZh: product.descriptionZh ?? '',
-          priceKgs: product.priceKgs,
+          ...(product.groupId
+            ? { sizes: product.rows.map((row) => ({ id: row.id, label: row.size, priceKgs: row.priceKgs })) }
+            : { priceKgs: product.priceKgs }),
           imageUrl: product.imageUrl,
           available: product.available,
           active: product.active,
           vegetarian: product.vegetarian ?? false,
           spicy: product.spicy ?? false,
           popular: product.popular ?? false,
-          sortOrder: product.sortOrder,
           ...changes,
         }),
       });
@@ -455,7 +538,7 @@ export default function AdminPage() {
     }, successMessage);
   };
 
-  const removeProduct = async (product: AdminProduct) => {
+  const removeProduct = async (product: Dish) => {
     if (!window.confirm(`Удалить блюдо «${product.nameRu}»?`)) return;
     await runAction(async () => {
       await apiRequest<void>(`/admin/products/${product.id}`, { method: 'DELETE' });
@@ -646,6 +729,7 @@ export default function AdminPage() {
                   Пишите только по-русски: кыргызский, английский и китайский переводы появятся автоматически при сохранении
                   и обновятся, если вы измените русский текст.
                 </p>
+                {productForm.sizes.length === 0 && (
                 <label className="admin-label">
                   Цена (сом)
                   <input
@@ -658,6 +742,7 @@ export default function AdminPage() {
                     className="admin-input"
                   />
                 </label>
+                )}
                 <label className="admin-label">
                   Категория
                   <select required value={productForm.categoryId} onChange={(event) => setProductForm({ ...productForm, categoryId: event.target.value })} className="admin-input">
@@ -707,10 +792,69 @@ export default function AdminPage() {
                     />
                   </label>
                 </div>
-                <label className="admin-label">
-                  Порядок в меню
-                  <input type="number" min="0" value={productForm.sortOrder} onChange={(event) => setProductForm({ ...productForm, sortOrder: Number(event.target.value) })} className="admin-input" />
+                <label className="admin-label sm:col-span-2">
+                  Номер в категории (1 — первое; пусто — в конец)
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="в конец"
+                    value={productForm.position}
+                    onChange={(event) => setProductForm({ ...productForm, position: event.target.value })}
+                    className="admin-input sm:max-w-xs"
+                  />
+                  <span className="text-xs font-normal text-mute">
+                    Меняйте номер — блюда меняются местами (со всеми размерами). Новое встаёт на этот номер, остальные сдвигаются.
+                  </span>
                 </label>
+                <fieldset className="grid gap-3 rounded-2xl border border-line bg-surface p-3 sm:col-span-2">
+                  <legend className="px-1 text-sm font-extrabold">Размеры и цены (необязательно)</legend>
+                  <p className="text-xs text-mute">
+                    Если у блюда несколько размеров (30 / 40 см, 0,5 / 1 л), добавьте их здесь: на сайте будет одна карточка с выбором размера.
+                    Название блюда пишите без размера, он добавится сам. Общая цена тогда не нужна.
+                  </p>
+                  {productForm.sizes.map((size, index) => (
+                    <div key={index} className="flex flex-wrap items-center gap-2">
+                      <input
+                        aria-label={`Размер ${index + 1}`}
+                        placeholder="Например: 0,5 порции"
+                        value={size.label}
+                        onChange={(event) => setProductForm({ ...productForm, sizes: productForm.sizes.map((item, i) => (i === index ? { ...item, label: event.target.value } : item)) })}
+                        className="admin-input min-w-0 flex-1 basis-40"
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        aria-label={`Цена размера ${index + 1}, сом`}
+                        placeholder="Цена, сом"
+                        value={size.price}
+                        onChange={(event) => setProductForm({ ...productForm, sizes: productForm.sizes.map((item, i) => (i === index ? { ...item, price: event.target.value } : item)) })}
+                        className="admin-input w-32"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setProductForm({ ...productForm, sizes: productForm.sizes.filter((_, i) => i !== index) })}
+                        className="icon-btn !h-10 !w-10 text-brand"
+                        aria-label={`Убрать размер ${index + 1}`}
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProductForm({
+                        ...productForm,
+                        sizes: [...productForm.sizes, { label: '', price: productForm.sizes.length === 0 && productForm.priceKgs ? String(productForm.priceKgs) : '' }],
+                      })
+                    }
+                    className="btn-secondary min-h-11 justify-self-start"
+                  >
+                    <Plus size={18} />
+                    Добавить размер
+                  </button>
+                </fieldset>
                 <fieldset className="grid gap-1 rounded-2xl border border-line bg-surface p-3 sm:col-span-2">
                   <legend className="px-1 text-sm font-extrabold">Значки на карточке блюда</legend>
                   <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
@@ -760,10 +904,10 @@ export default function AdminPage() {
               />
             </div>
             {dishSearch.trim() && (
-              <p className="mt-2 text-xs text-mute">Найдено: {visibleProducts.length} из {catalog.products.length}</p>
+              <p className="mt-2 text-xs text-mute">Найдено: {visibleProducts.length} из {dishes.length}</p>
             )}
             <div className="mt-3 space-y-3">
-              {visibleProducts.length === 0 && catalog.products.length > 0 && (
+              {visibleProducts.length === 0 && dishes.length > 0 && (
                 <p className="rounded-xl bg-bg p-4 text-sm text-mute">Ничего не найдено.</p>
               )}
               {visibleProducts.map((product) => (
@@ -771,11 +915,11 @@ export default function AdminPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h3 className="flex flex-wrap items-center gap-2 font-extrabold">
-                        <span>{product.nameRu} <span className="font-medium text-mute">/ {product.nameEn}</span></span>
+                        <span><span className="text-brand">№{product.position}</span> {product.nameRu} <span className="font-medium text-mute">/ {product.nameEn}</span></span>
                         <DishBadges vegetarian={product.vegetarian} spicy={product.spicy} popular={product.popular} />
                       </h3>
                       <p className="mt-1 text-sm text-mute">
-                        {product.category.nameRu} · {product.priceKgs.toLocaleString('ru-RU')} с
+                        {product.category.nameRu} · {product.groupId ? `${product.rows.map((row) => `${row.size?.ru ?? ''} — ${row.priceKgs.toLocaleString('ru-RU')} с`).join(' · ')}` : `${product.priceKgs.toLocaleString('ru-RU')} с`}
                       </p>
                       <p className="mt-1 text-xs font-bold text-brand">
                         {!product.active ? 'Скрыто' : product.available ? 'Доступно' : 'Временно нет в наличии'}
