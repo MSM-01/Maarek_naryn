@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { ImagePlus, Languages, LogOut, Plus, Save, Trash2, X } from 'lucide-react';
+import { ImagePlus, Languages, LogOut, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminBookings from '../components/AdminBookings';
 import AdminWaiters from '../components/AdminWaiters';
@@ -193,6 +193,8 @@ export default function AdminPage() {
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [dishSearch, setDishSearch] = useState('');
+  const productFormRef = useRef<HTMLElement>(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [imageUploadError, setImageUploadError] = useState('');
   const [imagePreview, setImagePreview] = useState('');
@@ -428,6 +430,15 @@ export default function AdminPage() {
     setEditingCategoryId(category.id);
   };
 
+  const searchNeedle = dishSearch.trim().toLowerCase().replace(/ё/g, 'е');
+  const visibleProducts = searchNeedle
+    ? catalog.products.filter((product) =>
+        [product.nameRu, product.nameEn, product.nameKy, product.nameZh, product.category.nameRu]
+          .filter(Boolean)
+          .some((value) => value!.toLowerCase().replace(/ё/g, 'е').includes(searchNeedle)),
+      )
+    : catalog.products;
+
   const editProduct = (product: AdminProduct) => {
     setProductForm({
       categoryId: product.categoryId,
@@ -451,6 +462,7 @@ export default function AdminPage() {
     setImagePreview(product.imageUrl ?? '');
     setImageUploadError('');
     setEditingProductId(product.id);
+    productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const updateProduct = async (product: AdminProduct, changes: Partial<ProductForm>, successMessage: string) => {
@@ -681,54 +693,59 @@ export default function AdminPage() {
             </ul>
           </section>
 
-          <section className="rounded-3xl border border-line bg-surface p-4 sm:p-6">
+          <section ref={productFormRef} className="scroll-mt-4 rounded-3xl border border-line bg-surface p-4 sm:p-6">
             <h2 className="mb-5 font-display text-xl">{editingProductId ? 'Редактировать блюдо' : 'Добавить блюдо'}</h2>
             {catalog.categories.length === 0 ? (
               <p className="rounded-xl bg-brand/10 p-4 text-sm font-semibold text-brand">Сначала добавьте категорию.</p>
             ) : (
               <form onSubmit={handleProductSubmit} className="grid gap-3 sm:grid-cols-2">
                 <label className="admin-label">
-                  Название на русском
+                  Название блюда
                   <input required value={productForm.nameRu} onChange={(event) => setProductForm({ ...productForm, nameRu: event.target.value })} className="admin-input" />
                 </label>
                 <label className="admin-label">
-                  Название на кыргызском
-                  <input value={productForm.nameKy} onChange={(event) => setProductForm({ ...productForm, nameKy: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Название на английском
-                  <input value={productForm.nameEn} onChange={(event) => setProductForm({ ...productForm, nameEn: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Название на китайском
-                  <input value={productForm.nameZh ?? ''} onChange={(event) => setProductForm({ ...productForm, nameZh: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Описание на китайском
-                  <textarea rows={3} value={productForm.descriptionZh ?? ''} onChange={(event) => setProductForm({ ...productForm, descriptionZh: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Описание на русском
+                  Описание (состав)
                   <textarea rows={3} value={productForm.descriptionRu} onChange={(event) => setProductForm({ ...productForm, descriptionRu: event.target.value })} className="admin-input" />
                 </label>
-                <label className="admin-label">
-                  Описание на кыргызском
-                  <textarea rows={3} value={productForm.descriptionKy} onChange={(event) => setProductForm({ ...productForm, descriptionKy: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Описание на английском
-                  <textarea rows={3} value={productForm.descriptionEn} onChange={(event) => setProductForm({ ...productForm, descriptionEn: event.target.value })} className="admin-input" />
-                </label>
-                <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-                  <button type="button" disabled={busy || translating} onClick={() => void translateProduct()} className="btn-secondary min-h-12">
-                    <Languages size={18} />
-                    {translating ? 'Переводим…' : 'Перевести с русского'}
-                  </button>
-                  <p className="flex-1 text-xs text-mute">
-                    Достаточно заполнить русский текст: кыргызский и английский переводы заполнятся при сохранении,
-                    а при изменении русского текста — обновятся. Перевод, поправленный вручную в этой же правке, останется как есть.
-                  </p>
-                </div>
+                <p className="text-xs text-mute sm:col-span-2">
+                  Пишите только по-русски: кыргызский, английский и китайский переводы заполнятся сами при сохранении,
+                  а при изменении русского текста — обновятся.
+                </p>
+                <details className="rounded-2xl border border-line bg-bg p-3 sm:col-span-2">
+                  <summary className="cursor-pointer text-sm font-bold">Переводы (заполняются автоматически, можно поправить)</summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <label className="admin-label">
+                      Название на кыргызском
+                      <input value={productForm.nameKy} onChange={(event) => setProductForm({ ...productForm, nameKy: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Описание на кыргызском
+                      <textarea rows={2} value={productForm.descriptionKy} onChange={(event) => setProductForm({ ...productForm, descriptionKy: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Название на английском
+                      <input value={productForm.nameEn} onChange={(event) => setProductForm({ ...productForm, nameEn: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Описание на английском
+                      <textarea rows={2} value={productForm.descriptionEn} onChange={(event) => setProductForm({ ...productForm, descriptionEn: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Название на китайском
+                      <input value={productForm.nameZh ?? ''} onChange={(event) => setProductForm({ ...productForm, nameZh: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Описание на китайском
+                      <textarea rows={2} value={productForm.descriptionZh ?? ''} onChange={(event) => setProductForm({ ...productForm, descriptionZh: event.target.value })} className="admin-input" />
+                    </label>
+                    <div className="sm:col-span-2">
+                      <button type="button" disabled={busy || translating} onClick={() => void translateProduct()} className="btn-secondary min-h-12">
+                        <Languages size={18} />
+                        {translating ? 'Переводим…' : 'Перевести заново'}
+                      </button>
+                    </div>
+                  </div>
+                </details>
                 <label className="admin-label">
                   Цена (сом)
                   <input
@@ -831,8 +848,25 @@ export default function AdminPage() {
               </form>
             )}
 
-            <div className="mt-6 space-y-3">
-              {catalog.products.map((product) => (
+            <div className="relative mt-6">
+              <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-mute" />
+              <input
+                type="search"
+                value={dishSearch}
+                onChange={(event) => setDishSearch(event.target.value)}
+                placeholder="Найти блюдо по названию…"
+                aria-label="Найти блюдо"
+                className="admin-input !pl-11"
+              />
+            </div>
+            {dishSearch.trim() && (
+              <p className="mt-2 text-xs text-mute">Найдено: {visibleProducts.length} из {catalog.products.length}</p>
+            )}
+            <div className="mt-3 space-y-3">
+              {visibleProducts.length === 0 && catalog.products.length > 0 && (
+                <p className="rounded-xl bg-bg p-4 text-sm text-mute">Ничего не найдено.</p>
+              )}
+              {visibleProducts.map((product) => (
                 <article key={product.id} className="rounded-2xl border border-line bg-bg p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
