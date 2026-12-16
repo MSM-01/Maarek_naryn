@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { ImagePlus, Languages, LogOut, Plus, Save, Search, Trash2, X } from 'lucide-react';
+import { ImagePlus, LogOut, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminBookings from '../components/AdminBookings';
 import AdminWaiters from '../components/AdminWaiters';
@@ -192,7 +192,6 @@ export default function AdminPage() {
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [translating, setTranslating] = useState(false);
   const [dishSearch, setDishSearch] = useState('');
   const productFormRef = useRef<HTMLElement>(null);
   const [imageUploading, setImageUploading] = useState(false);
@@ -322,45 +321,6 @@ export default function AdminPage() {
       setImagePreview('');
       if (warning) setError(warning);
     }, editingProductId ? 'Блюдо обновлено.' : 'Блюдо добавлено.');
-  };
-
-  // Кнопка «Перевести с русского»: заполняет кыргызский и английский заново, чтобы проверить до сохранения.
-  const runTranslation = async (action: () => Promise<void>) => {
-    setTranslating(true);
-    setError('');
-    setNotice('');
-    try {
-      await action();
-      setNotice('Перевод готов. Проверьте его и сохраните.');
-    } catch (translateError) {
-      setError(translateError instanceof Error ? translateError.message : 'Не удалось перевести.');
-    } finally {
-      setTranslating(false);
-    }
-  };
-
-  const translateCategory = () => {
-    if (!categoryForm.nameRu.trim()) return setError('Сначала напишите название на русском.');
-    return runTranslation(async () => {
-      const translation = await requestTranslation(categoryForm.nameRu);
-      setCategoryForm((current) => ({ ...current, nameEn: translation.nameEn, nameKy: translation.nameKy, nameZh: translation.nameZh }));
-    });
-  };
-
-  const translateProduct = () => {
-    if (!productForm.nameRu.trim()) return setError('Сначала напишите название блюда на русском.');
-    return runTranslation(async () => {
-      const translation = await requestTranslation(productForm.nameRu, productForm.descriptionRu);
-      setProductForm((current) => ({
-        ...current,
-        nameEn: translation.nameEn,
-        nameKy: translation.nameKy,
-        nameZh: translation.nameZh,
-        descriptionEn: translation.descriptionEn,
-        descriptionKy: translation.descriptionKy,
-        descriptionZh: translation.descriptionZh,
-      }));
-    });
   };
 
   const handleImageSelect = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -599,27 +559,6 @@ export default function AdminPage() {
                 onChange={(event) => setCategoryForm({ ...categoryForm, nameRu: event.target.value })}
                 className="admin-input"
               />
-              <input
-                aria-label="Название категории на кыргызском"
-                placeholder="На кыргызском — переведётся автоматически"
-                value={categoryForm.nameKy}
-                onChange={(event) => setCategoryForm({ ...categoryForm, nameKy: event.target.value })}
-                className="admin-input"
-              />
-              <input
-                aria-label="Название категории на английском"
-                placeholder="На английском — переведётся автоматически"
-                value={categoryForm.nameEn}
-                onChange={(event) => setCategoryForm({ ...categoryForm, nameEn: event.target.value })}
-                className="admin-input"
-              />
-              <input
-                aria-label="Название категории на китайском"
-                placeholder="На китайском — переведётся автоматически"
-                value={categoryForm.nameZh ?? ''}
-                onChange={(event) => setCategoryForm({ ...categoryForm, nameZh: event.target.value })}
-                className="admin-input"
-              />
               <label className="flex min-h-12 items-center gap-2 text-sm font-semibold">
                 <input
                   type="checkbox"
@@ -628,10 +567,6 @@ export default function AdminPage() {
                 />
                 Показывать категорию в меню
               </label>
-              <button type="button" disabled={busy || translating} onClick={() => void translateCategory()} className="btn-secondary min-h-12">
-                <Languages size={18} />
-                {translating ? 'Переводим…' : 'Перевести с русского'}
-              </button>
               <div className="admin-label sm:col-span-2">
                 Фото раздела (для карусели на главной)
                 <div className="flex flex-wrap items-center gap-3">
@@ -664,7 +599,7 @@ export default function AdminPage() {
                 />
               </label>
               <div className="flex gap-2">
-                <button type="submit" disabled={busy || translating || categoryImageUploading} className="btn-primary flex-1">
+                <button type="submit" disabled={busy || categoryImageUploading} className="btn-primary flex-1">
                   {editingCategoryId ? <Save size={18} /> : <Plus size={18} />}
                   {editingCategoryId ? 'Сохранить категорию' : 'Добавить категорию'}
                 </button>
@@ -700,52 +635,17 @@ export default function AdminPage() {
             ) : (
               <form onSubmit={handleProductSubmit} className="grid gap-3 sm:grid-cols-2">
                 <label className="admin-label">
-                  Название блюда
+                  Название на русском
                   <input required value={productForm.nameRu} onChange={(event) => setProductForm({ ...productForm, nameRu: event.target.value })} className="admin-input" />
                 </label>
                 <label className="admin-label">
-                  Описание (состав)
+                  Описание на русском
                   <textarea rows={3} value={productForm.descriptionRu} onChange={(event) => setProductForm({ ...productForm, descriptionRu: event.target.value })} className="admin-input" />
                 </label>
                 <p className="text-xs text-mute sm:col-span-2">
-                  Пишите только по-русски: кыргызский, английский и китайский переводы заполнятся сами при сохранении,
-                  а при изменении русского текста — обновятся.
+                  Пишите только по-русски: кыргызский, английский и китайский переводы появятся автоматически при сохранении
+                  и обновятся, если вы измените русский текст.
                 </p>
-                <details className="rounded-2xl border border-line bg-bg p-3 sm:col-span-2">
-                  <summary className="cursor-pointer text-sm font-bold">Переводы (заполняются автоматически, можно поправить)</summary>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <label className="admin-label">
-                      Название на кыргызском
-                      <input value={productForm.nameKy} onChange={(event) => setProductForm({ ...productForm, nameKy: event.target.value })} className="admin-input" />
-                    </label>
-                    <label className="admin-label">
-                      Описание на кыргызском
-                      <textarea rows={2} value={productForm.descriptionKy} onChange={(event) => setProductForm({ ...productForm, descriptionKy: event.target.value })} className="admin-input" />
-                    </label>
-                    <label className="admin-label">
-                      Название на английском
-                      <input value={productForm.nameEn} onChange={(event) => setProductForm({ ...productForm, nameEn: event.target.value })} className="admin-input" />
-                    </label>
-                    <label className="admin-label">
-                      Описание на английском
-                      <textarea rows={2} value={productForm.descriptionEn} onChange={(event) => setProductForm({ ...productForm, descriptionEn: event.target.value })} className="admin-input" />
-                    </label>
-                    <label className="admin-label">
-                      Название на китайском
-                      <input value={productForm.nameZh ?? ''} onChange={(event) => setProductForm({ ...productForm, nameZh: event.target.value })} className="admin-input" />
-                    </label>
-                    <label className="admin-label">
-                      Описание на китайском
-                      <textarea rows={2} value={productForm.descriptionZh ?? ''} onChange={(event) => setProductForm({ ...productForm, descriptionZh: event.target.value })} className="admin-input" />
-                    </label>
-                    <div className="sm:col-span-2">
-                      <button type="button" disabled={busy || translating} onClick={() => void translateProduct()} className="btn-secondary min-h-12">
-                        <Languages size={18} />
-                        {translating ? 'Переводим…' : 'Перевести заново'}
-                      </button>
-                    </div>
-                  </div>
-                </details>
                 <label className="admin-label">
                   Цена (сом)
                   <input
@@ -835,7 +735,7 @@ export default function AdminPage() {
                   Показывать блюдо в меню
                 </label>
                 <div className="flex gap-2 sm:col-span-2">
-                  <button type="submit" disabled={busy || imageUploading || translating} className="btn-primary flex-1">
+                  <button type="submit" disabled={busy || imageUploading} className="btn-primary flex-1">
                     {editingProductId ? <Save size={18} /> : <Plus size={18} />}
                     {editingProductId ? 'Сохранить блюдо' : 'Добавить блюдо'}
                   </button>
