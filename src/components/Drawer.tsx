@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CalendarCheck, Info, Instagram, LockKeyhole, Phone, UtensilsCrossed, X } from 'lucide-react';
+import { CalendarCheck, History, Info, Star, Instagram, LockKeyhole, Phone, UtensilsCrossed, X } from 'lucide-react';
 import Logo from './Logo';
 import ThemeSwitcher from './ThemeSwitcher';
 import { useI18n } from '../i18n/useI18n';
@@ -44,6 +44,8 @@ export default function Drawer({ open, onClose }: Props) {
   const items = [
     { label: t('nav.menu'), icon: UtensilsCrossed, onClick: goMenu },
     { label: t('hero.book'), icon: CalendarCheck, onClick: () => { onClose(); navigate('/booking'); } },
+    { label: t('nav.orders'), icon: History, onClick: () => { onClose(); navigate('/orders'); } },
+    { label: t('nav.review'), icon: Star, onClick: () => { onClose(); navigate('/review'); } },
     { label: t('nav.about'), icon: Info, onClick: () => goSection('about') },
     { label: t('nav.contacts'), icon: Phone, onClick: () => goSection('contacts') },
   ];

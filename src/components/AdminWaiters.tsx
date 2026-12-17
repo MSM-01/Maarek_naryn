@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { LogIn, Pencil, Plus, RefreshCw, Save, Star, Trash2, X } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 
 interface Waiter {
@@ -10,16 +10,33 @@ interface Waiter {
   active: boolean;
 }
 
+interface ReviewsData {
+  summary: { waiterId: string; name: string; average: number; count: number }[];
+  reviews: { id: string; waiter: string; rating: number; comment: string; createdAt: string }[];
+}
+
+function Stars({ value }: { value: number }) {
+  return (
+    <span className="inline-flex" aria-label={`${value} из 5`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} size={14} className={n <= value ? 'fill-amber-400 text-amber-400' : 'text-line'} />
+      ))}
+    </span>
+  );
+}
+
 const blank = { displayName: '', username: '', password: '', active: true };
 
 /** Вкладка «Официанты»: создать, изменить, отключить и удалить аккаунт. */
 export default function AdminWaiters() {
+  const navigate = useNavigate();
   const [waiters, setWaiters] = useState<Waiter[]>([]);
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reviews, setReviews] = useState<ReviewsData | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -29,9 +46,28 @@ export default function AdminWaiters() {
     }
   }, []);
 
+  const loadReviews = useCallback(async () => {
+    try {
+      setReviews(await apiRequest<ReviewsData>('/admin/reviews'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось загрузить отзывы.');
+    }
+  }, []);
+
+  const removeReview = async (id: string) => {
+    if (!window.confirm('Удалить этот отзыв?')) return;
+    try {
+      await apiRequest<void>(`/admin/reviews/${id}`, { method: 'DELETE' });
+      await loadReviews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось удалить отзыв.');
+    }
+  };
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadReviews();
+  }, [load, loadReviews]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -54,6 +90,17 @@ export default function AdminWaiters() {
     }
   };
 
+  // Вход под официантом: администратор видит страницу так, как её видит официант.
+  const impersonate = async (waiter: Waiter) => {
+    setError('');
+    try {
+      await apiRequest(`/admin/waiters/${waiter.id}/impersonate`, { method: 'POST' });
+      navigate('/staff');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось войти под официантом.');
+    }
+  };
+
   const remove = async (waiter: Waiter) => {
     if (!window.confirm(`Удалить аккаунт «${waiter.displayName}»? Его заказы останутся.`)) return;
     setError('');
@@ -70,6 +117,7 @@ export default function AdminWaiters() {
   };
 
   return (
+    <div className="space-y-6">
     <section className="space-y-5 rounded-3xl border border-line bg-surface p-4 sm:p-6">
       <div>
         <h2 className="font-display text-xl">Официанты</h2>
@@ -138,7 +186,10 @@ export default function AdminWaiters() {
                 {w.username} · {w.active ? 'работает' : 'отключён'}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={!w.active} className="btn-secondary !min-h-10 !px-3 disabled:opacity-40" onClick={() => void impersonate(w)}>
+                <LogIn size={16} /> Войти как
+              </button>
               <button type="button" className="btn-secondary !min-h-10 !px-3" onClick={() => { setEditingId(w.id); setForm({ displayName: w.displayName, username: w.username, password: '', active: w.active }); }}>
                 <Pencil size={16} /> Изменить
               </button>
@@ -150,5 +201,53 @@ export default function AdminWaiters() {
         ))}
       </ul>
     </section>
+
+    <section className="space-y-4 rounded-3xl border border-line bg-surface p-4 sm:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-display text-xl"><Star size={20} className="text-brand" /> Отзывы гостей</h2>
+          <p className="mt-1 text-sm text-mute">
+            Гости оценивают официантов на странице <Link to="/review" className="font-bold text-brand underline">/review</Link> (пункт «Оценить официанта» в меню сайта).
+            Личная ссылка для бейджа: <code>/review?waiter=…</code>
+          </p>
+        </div>
+        <button type="button" className="icon-btn" aria-label="Обновить" onClick={() => void loadReviews()}>
+          <RefreshCw size={18} />
+        </button>
+      </div>
+      {reviews && reviews.reviews.length === 0 && <p className="text-sm text-mute">Отзывов пока нет.</p>}
+      {reviews && reviews.summary.length > 0 && (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {reviews.summary.map((w) => (
+            <li key={w.waiterId} className="flex items-center justify-between gap-3 rounded-2xl bg-bg px-4 py-3">
+              <span className="truncate font-bold">{w.name}</span>
+              <span className="flex shrink-0 items-center gap-1.5 font-extrabold tabular-nums">
+                <Star size={16} className="fill-amber-400 text-amber-400" /> {w.average.toFixed(1)} <span className="font-medium text-mute">({w.count})</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {reviews && reviews.reviews.length > 0 && (
+        <ul className="space-y-2">
+          {reviews.reviews.map((r) => (
+            <li key={r.id} className="rounded-2xl border border-line bg-bg px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold">{r.waiter}</p>
+                <div className="flex items-center gap-2">
+                  <Stars value={r.rating} />
+                  <button type="button" className="icon-btn !h-9 !w-9 text-brand" aria-label="Удалить отзыв" onClick={() => void removeReview(r.id)}>
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+              {r.comment && <p className="mt-1 text-sm">«{r.comment}»</p>}
+              <p className="mt-1 text-xs text-mute">{new Date(r.createdAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bishkek' })}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+    </div>
   );
 }

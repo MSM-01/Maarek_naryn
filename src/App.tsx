@@ -13,10 +13,28 @@ import BookingPage from './pages/BookingPage';
 import LoginPage from './pages/LoginPage';
 import StaffPage from './pages/StaffPage';
 import WaiterOrderPage from './pages/WaiterOrderPage';
+import CardsPage from './pages/CardsPage';
+import BookPage from './pages/BookPage';
+import OrdersPage from './pages/OrdersPage';
+import ReviewPage from './pages/ReviewPage';
 import { rememberTableFromUrl } from './lib/tableParam';
+import { useAppearance } from './store/appearance';
+
+/** Главная страница: вид (карточки / книжка / список) выбирает администратор во вкладке «Вид». */
+function HomePage() {
+  const view = useAppearance((s) => s.appearance.homeView);
+  if (view === 'cards') return <CardsPage />;
+  if (view === 'book') return <BookPage />;
+  return <MenuPage />;
+}
 
 export default function App() {
   const [ready, setReady] = useState(false);
+  const loadAppearance = useAppearance((s) => s.load);
+
+  useEffect(() => {
+    void loadAppearance();
+  }, [loadAppearance]);
   const location = useLocation();
   const isAdminPage = location.pathname.startsWith('/admin') || location.pathname.startsWith('/staff');
 
@@ -41,10 +59,16 @@ export default function App() {
         {!isAdminPage && <Header />}
         <main key={location.pathname} className="page-enter mx-auto w-full max-w-6xl flex-1">
           <Routes>
-            <Route path="/" element={<MenuPage />} />
+            <Route path="/" element={<HomePage />} />
+            <Route path="/classic" element={<MenuPage />} />
+            <Route path="/cards" element={<CardsPage />} />
+            <Route path="/book" element={<BookPage />} />
+            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/review" element={<ReviewPage />} />
             <Route path="/booking" element={<BookingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/staff" element={<StaffPage />} />
+            <Route path="/order" element={<WaiterOrderPage />} />
             <Route path="/waiter-order" element={<WaiterOrderPage />} />
             <Route path="/cart" element={<CartPage />} />
             <Route path="/receipt" element={<ReceiptPage />} />

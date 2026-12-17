@@ -11,6 +11,10 @@ import { GoPayProvider } from './integrations/gopay.js';
 import { Paloma365Adapter } from './integrations/paloma.js';
 import { registerWaiterRoutes } from './waiters.js';
 import { registerReservationRoutes } from './reservations.js';
+import { registerExtraRoutes } from './extras.js';
+import { registerReviewRoutes } from './reviews.js';
+import { variantSchema, parseVariants } from './variants.js';
+import { Prisma } from '@prisma/client';
 import { translateMenuText, TranslationRateLimitError, TranslationUnavailableError } from './integrations/translate.js';
 
 const app = express();
@@ -181,7 +185,7 @@ app.get('/api/admin/session', requireAdmin, async (_req, res) => {
       select: { username: true },
     });
     if (!admin) return res.status(401).json({ error: 'Учетная запись не найдена.' });
-    res.json(admin);
+    res.json({ ...admin, demo: process.env.DEMO_MODE === 'true' });
   } catch (error) {
     console.error('admin.session', error);
     res.status(500).json({ error: 'Не удалось загрузить сессию.' });
@@ -230,6 +234,11 @@ app.get('/api/menu', async (_req, res) => {
         vegetarian: product.vegetarian,
         spicy: product.spicy,
         popular: product.popular,
+        variants: parseVariants(product.variants).map((v) => ({
+          id: v.id,
+          name: l10n(v.nameRu, v.nameKy, v.nameEn, v.nameZh),
+          price: v.priceKgs,
+        })),
       })),
     });
   } catch (error) {
@@ -265,8 +274,16 @@ const productSchema = z.object({
   vegetarian: z.boolean().default(false),
   spicy: z.boolean().default(false),
   popular: z.boolean().default(false),
+  variants: z.array(variantSchema).max(6).default([]),
   sortOrder: z.number().int().min(0).max(10_000),
 });
+
+/** Данные блюда для базы: у блюда с размерами «обычная» цена — минимальная из размеров. */
+function productData(input: z.infer<typeof productSchema>) {
+  const { variants, ...rest } = input;
+  if (variants.length === 0) return { ...rest, variants: Prisma.DbNull };
+  return { ...rest, priceKgs: Math.min(...variants.map((v) => v.priceKgs)), variants };
+}
 
 const translateSchema = z.object({
   nameRu: z.string().trim().min(1).max(160),
@@ -361,7 +378,7 @@ app.post('/api/admin/products', requireAdmin, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'Проверьте данные блюда и цену.' });
   try {
     const product = await prisma.product.create({
-      data: { ...parsed.data, externalId: `dish-${randomBytes(8).toString('hex')}` },
+      data: { ...productData(parsed.data), externalId: `dish-${randomBytes(8).toString('hex')}` },
     });
     res.status(201).json(product);
   } catch (error) {
@@ -376,7 +393,7 @@ app.put('/api/admin/products/:id', requireAdmin, async (req, res) => {
   const parsed = productSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Проверьте данные блюда и цену.' });
   try {
-    const product = await prisma.product.update({ where: { id }, data: parsed.data });
+    const product = await prisma.product.update({ where: { id }, data: productData(parsed.data) });
     res.json(product);
   } catch (error) {
     console.error('admin.product.update', error);
@@ -482,6 +499,8 @@ app.post('/api/orders/:id/payment', async (req, res) => {
 // There is intentionally no unauthenticated "mark paid" endpoint.
 registerWaiterRoutes(app, requireAdmin);
 registerReservationRoutes(app, requireAdmin);
+registerExtraRoutes(app, requireAdmin);
+registerReviewRoutes(app, requireAdmin);
 
 app.listen(Number(process.env.PORT ?? 4000), () => {
   console.log(`QR menu API listening on port ${process.env.PORT ?? 4000}`);

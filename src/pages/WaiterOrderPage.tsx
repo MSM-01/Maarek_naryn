@@ -5,6 +5,7 @@ import { apiRequest } from '../lib/api';
 import { orderSourceRef, parseOrderLink } from '../lib/orderLink';
 import { useMenuStore } from '../store/menu';
 import { useHall } from '../store/hall';
+import { splitCartKey } from '../store/cart';
 
 const SAVED_KEY = 'qrmenu-waiter-saved';
 const fmt = (n: number) => n.toLocaleString('ru-RU');
@@ -78,9 +79,21 @@ export default function WaiterOrderPage() {
     );
   }
 
-  const lines = link.items.map((item) => ({ ...item, product: products.find((p) => p.id === item.id) }));
+  const lines = link.items.map((item) => {
+    const { id, variantId } = splitCartKey(item.id);
+    const product = products.find((p) => p.id === id);
+    const variant = variantId ? product?.variants?.find((v) => v.id === variantId) : undefined;
+    // Размер из QR больше не существует (или блюду нужен размер) — позиция считается отсутствующей.
+    const valid = !!product && (variantId ? !!variant : !product.variants?.length);
+    return {
+      ...item,
+      product: valid ? product : undefined,
+      price: variant ? variant.price : product?.price ?? 0,
+      label: product ? `${product.name.ru}${variant ? ` (${variant.name.ru})` : ''}` : item.id,
+    };
+  });
   const found = lines.filter((l) => l.product);
-  const total = found.reduce((sum, l) => sum + (l.product?.price ?? 0) * l.qty, 0);
+  const total = found.reduce((sum, l) => sum + l.price * l.qty, 0);
   const missing = lines.length - found.length;
   const tableNumber = Number(table);
   const changed = savedTable !== null && savedTable !== tableNumber;
@@ -139,8 +152,8 @@ export default function WaiterOrderPage() {
         {lines.map((l) => (
           <li key={l.id} className="flex items-center gap-3 px-4 py-3">
             <span className="w-9 text-lg font-extrabold tabular-nums">{l.qty}×</span>
-            <span className="min-w-0 flex-1 font-bold">{l.product?.name.ru ?? `${l.id} (нет в меню)`}</span>
-            <span className="font-extrabold tabular-nums">{l.product ? `${fmt(l.product.price * l.qty)} с` : '—'}</span>
+            <span className="min-w-0 flex-1 font-bold">{l.product ? l.label : `${l.label} (нет в меню)`}</span>
+            <span className="font-extrabold tabular-nums">{l.product ? `${fmt(l.price * l.qty)} с` : '—'}</span>
           </li>
         ))}
       </ul>

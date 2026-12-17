@@ -8,8 +8,8 @@ export default {
         // ЦВЕТ РЕСТОРАНА: brand — кнопки, баннер, активная категория, корзина.
         // DEFAULT — основной оттенок, dark — на 10–15% темнее (нажатие, градиент).
         // Подберите под логотип ресторана и продублируйте dark в index.html и src/store/settings.ts (theme-color).
-        brand: { DEFAULT: '#355D45', dark: '#274A36' },
-        copper: { DEFAULT: '#B97E42', dark: '#9C6630' },
+        brand: { DEFAULT: 'rgb(var(--brand) / <alpha-value>)', dark: 'rgb(var(--brand-dark) / <alpha-value>)' },
+        copper: { DEFAULT: 'rgb(var(--copper) / <alpha-value>)', dark: 'rgb(var(--copper-dark) / <alpha-value>)' },
         bg: 'rgb(var(--bg) / <alpha-value>)',
         surface: 'rgb(var(--surface) / <alpha-value>)',
         ink: 'rgb(var(--ink) / <alpha-value>)',
@@ -17,8 +17,8 @@ export default {
         line: 'rgb(var(--line) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['Manrope', 'system-ui', 'sans-serif'],
-        display: ['Montserrat', 'Manrope', 'sans-serif'],
+        sans: ['var(--font-sans)'],
+        display: ['var(--font-display)'],
       },
     },
   },

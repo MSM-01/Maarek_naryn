@@ -6,7 +6,7 @@ import { apiRequest } from '../lib/api';
 import { tableLabel, tableSeats, setTableInfo } from '../lib/bookingRules';
 import { useMenuStore } from '../store/menu';
 
-type Status = 'FREE' | 'PREPARING' | 'BUSY';
+type Status = 'FREE' | 'PREPARING' | 'BUSY' | 'RESERVED';
 interface HallTable {
   number: number;
   status: Status;
@@ -15,11 +15,12 @@ interface HallTable {
   seatsMax: number | null;
 }
 
-const STATUS_LABEL: Record<Status, string> = { FREE: 'Свободен', PREPARING: 'Готовится', BUSY: 'Занят' };
+const STATUS_LABEL: Record<Status, string> = { FREE: 'Свободен', PREPARING: 'Готовится', BUSY: 'Занят', RESERVED: 'Забронирован' };
 const STATUS_STYLE: Record<Status, string> = {
   FREE: 'border-green-600/50 bg-green-500/15 text-green-800 dark:text-green-300',
   PREPARING: 'border-amber-500/60 bg-amber-400/20 text-amber-800 dark:text-amber-300',
   BUSY: 'border-red-600/60 bg-red-500/15 text-red-800 dark:text-red-300',
+  RESERVED: 'border-sky-500/60 bg-sky-400/20 text-sky-800 dark:text-sky-300',
 };
 const ORDER_LABEL = { CREATED: 'Принят', COMPLETED: 'Выдан', CANCELLED: 'Отменён' } as const;
 const fmt = (n: number) => n.toLocaleString('ru-RU');
@@ -218,7 +219,7 @@ export default function StaffPage() {
     );
   }
 
-  const counts = { FREE: 0, PREPARING: 0, BUSY: 0 } satisfies Record<Status, number>;
+  const counts = { FREE: 0, PREPARING: 0, BUSY: 0, RESERVED: 0 } satisfies Record<Status, number>;
   for (const t of tables) counts[t.status] += 1;
   const pickedTable = tables.find((t) => t.number === picked);
 
@@ -279,6 +280,8 @@ export default function StaffPage() {
             <span className="text-amber-700 dark:text-amber-400">Готовится: {counts.PREPARING}</span>
             {' / '}
             <span className="text-red-700 dark:text-red-400">Занят: {counts.BUSY}</span>
+            {' / '}
+            <span className="text-sky-700 dark:text-sky-400">Забронирован: {counts.RESERVED}</span>
           </p>
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5">
             {tables.map((t) => (
@@ -379,8 +382,8 @@ export default function StaffPage() {
                 <X size={20} />
               </button>
             </div>
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              {(['FREE', 'PREPARING', 'BUSY'] as const).map((s) => (
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {(['FREE', 'PREPARING', 'BUSY', 'RESERVED'] as const).map((s) => (
                 <button
                   key={s}
                   type="button"

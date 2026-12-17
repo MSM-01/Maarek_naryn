@@ -9,7 +9,12 @@ export const whatsappNumber = (): string => INFO.whatsapp.replace(/\D/g, '');
  * Текст заказа для WhatsApp. Всегда на русском — на нём работает персонал,
  * независимо от языка, выбранного гостем в интерфейсе.
  */
-export function buildWhatsAppMessage(order: Order, comment = ''): string {
+const MODE_RU = { hall: 'В зале', delivery: 'Доставка' } as const;
+
+export const mapLink = (lat: number, lng: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`;
+
+export function buildWhatsAppMessage(order: Order, extraComment = ''): string {
+  const comment = extraComment || order.comment || '';
   const lines = order.lines.map((line, index) => {
     const name = line.name?.ru ?? line.id;
     return `${index + 1}. ${name}\n    ${line.qty} × ${fmt(line.price)} = ${fmt(line.price * line.qty)} сом`;
@@ -18,6 +23,14 @@ export function buildWhatsAppMessage(order: Order, comment = ''): string {
   return [
     `Заказ ${INFO.name}`,
     `Номер: ${order.id}`,
+    `Способ: ${MODE_RU[order.mode ?? 'hall']}`,
+    ...(order.mode === 'delivery'
+      ? [
+          ...(order.address ? [`Адрес: ${order.address}`] : []),
+          ...(order.phone ? [`Телефон: ${order.phone}`] : []),
+          ...(order.lat != null && order.lng != null ? [`Точка на карте: ${mapLink(order.lat, order.lng)}`] : []),
+        ]
+      : []),
     '',
     ...lines,
     '',

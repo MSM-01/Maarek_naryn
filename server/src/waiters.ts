@@ -4,6 +4,8 @@ import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './db.js';
+import { logActivity } from './activity.js';
+import { priceLine, splitKey } from './variants.js';
 
 /**
  * Аккаунты официантов, зал (столы), заказы официанта.
@@ -12,7 +14,9 @@ import { prisma } from './db.js';
 
 const waiterCookie = 'qrmenu_waiter';
 const WAITER_SESSION_MS = 14 * 60 * 60 * 1000;
-const TABLE_STATUSES = ['FREE', 'PREPARING', 'BUSY'] as const;
+const TABLE_STATUSES = ['FREE', 'PREPARING', 'BUSY', 'RESERVED'] as const;
+
+export const TABLE_STATUS_RU = { FREE: 'свободен', PREPARING: 'готовится', BUSY: 'занят', RESERVED: 'забронирован' } as const;
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -84,7 +88,7 @@ function serializeOrder(order: NonNullable<OrderWithRelations>) {
     waiter: order.waiter?.displayName ?? '',
     items: order.items.map((item) => ({
       id: item.id,
-      productKey: item.externalProductId ?? item.productId,
+      productKey: (item.externalProductId ?? item.productId) + (item.variantKey ? `~${item.variantKey}` : ''),
       name: item.nameRu,
       qty: item.quantity,
       price: item.unitPriceKgs,
@@ -199,6 +203,24 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
     }
   });
 
+  // Вход администратора под официантом (для проверки его вида). Сессия обычная, 14 часов.
+  app.post('/api/admin/waiters/:id/impersonate', requireAdmin, async (req, res) => {
+    try {
+      const waiter = await prisma.waiter.findUnique({ where: { id: routeParam(req, 'id') } });
+      if (!waiter) return res.status(404).json({ error: 'Официант не найден.' });
+      if (!waiter.active) return res.status(409).json({ error: 'Аккаунт отключён. Сначала включите его.' });
+      const token = randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + WAITER_SESSION_MS);
+      await prisma.waiterSession.create({ data: { waiterId: waiter.id, tokenHash: hashToken(token), expiresAt } });
+      res.cookie(waiterCookie, token, { ...cookieOptions(), expires: expiresAt });
+      void logActivity('Администратор', 'waiter.impersonate', `Вход под официантом ${waiter.displayName}`);
+      res.json({ displayName: waiter.displayName });
+    } catch (error) {
+      console.error('admin.waiters.impersonate', error);
+      res.status(500).json({ error: 'Не удалось войти под официантом.' });
+    }
+  });
+
   app.delete('/api/admin/waiters/:id', requireAdmin, async (req, res) => {
     try {
       await prisma.waiter.delete({ where: { id: routeParam(req, 'id') } });
@@ -284,6 +306,7 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
     try {
       const result = await prisma.diningTable.updateMany({ where: { number, active: true }, data: { hallStatus: parsed.data.status } });
       if (result.count === 0) return res.status(404).json({ error: 'Стол не найден.' });
+      void logActivity(waiterOf(res).displayName, 'table.status', `Стол ${number}: ${TABLE_STATUS_RU[parsed.data.status]}`, number);
       res.json({ number, status: parsed.data.status });
     } catch (error) {
       console.error('waiter.tables.patch', error);
@@ -320,12 +343,12 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
     const { tableNumber, comment, sourceRef, orderId } = parsed.data;
 
     try {
-      // Одно блюдо несколько раз — одна строка (не больше 99).
+      // Одно блюдо (в одном размере) несколько раз — одна строка (не больше 99).
       const quantities = new Map<string, number>();
       for (const item of parsed.data.items) {
         quantities.set(item.productId, Math.min(99, (quantities.get(item.productId) ?? 0) + item.quantity));
       }
-      const keys = [...quantities.keys()];
+      const keys = [...new Set([...quantities.keys()].map((key) => splitKey(key).productKey))];
       const products = await prisma.product.findMany({
         where: { active: true, OR: [{ id: { in: keys } }, { externalId: { in: keys } }] },
       });
@@ -365,26 +388,42 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
         if (unavailable) return res.status(409).json({ error: `Блюда «${unavailable.nameRu}» сейчас нет в наличии.` });
       }
 
-      const unique = new Map<string, { product: (typeof products)[number]; qty: number }>();
+      const unique = new Map<string, { productId: string; externalProductId: string | null; nameRu: string; nameEn: string; price: number; variantKey: string | null; qty: number }>();
       for (const [key, qty] of quantities) {
-        const product = byKey.get(key)!;
-        unique.set(product.id, { product, qty: Math.min(99, (unique.get(product.id)?.qty ?? 0) + qty) });
+        const { productKey, variantId } = splitKey(key);
+        const product = byKey.get(productKey)!;
+        const priced = priceLine(product, variantId);
+        if (!priced) return res.status(409).json({ error: `Для блюда «${product.nameRu}» выберите размер. Обновите страницу и попробуйте снова.` });
+        const uniqueKey = `${product.id}~${priced.variantKey ?? ''}`;
+        const prev = unique.get(uniqueKey);
+        unique.set(uniqueKey, {
+          productId: product.id,
+          externalProductId: product.externalId,
+          nameRu: priced.nameRu,
+          nameEn: priced.nameEn,
+          price: priced.price,
+          variantKey: priced.variantKey,
+          qty: Math.min(99, (prev?.qty ?? 0) + qty),
+        });
       }
-      const lines = [...unique.values()].map(({ product, qty }) => ({
-        productId: product.id,
-        externalProductId: product.externalId,
-        nameRu: product.nameRu,
-        nameEn: product.nameEn,
-        quantity: qty,
-        unitPriceKgs: product.priceKgs,
-        lineTotalKgs: product.priceKgs * qty,
+      const lines = [...unique.values()].map((line) => ({
+        productId: line.productId,
+        externalProductId: line.externalProductId,
+        nameRu: line.nameRu,
+        nameEn: line.nameEn,
+        variantKey: line.variantKey,
+        quantity: line.qty,
+        unitPriceKgs: line.price,
+        lineTotalKgs: line.price * line.qty,
       }));
       const total = lines.reduce((sum, line) => sum + line.lineTotalKgs, 0);
 
       const saved = await prisma.$transaction(async (tx) => {
         if (existing) {
           const served = new Set(
-            (await tx.orderItem.findMany({ where: { orderId: existing.id, served: true }, select: { productId: true } })).map((i) => i.productId),
+            (await tx.orderItem.findMany({ where: { orderId: existing.id, served: true }, select: { productId: true, variantKey: true } })).map(
+              (i) => `${i.productId}~${i.variantKey ?? ''}`,
+            ),
           );
           await tx.orderItem.deleteMany({ where: { orderId: existing.id } });
           await tx.order.update({
@@ -395,7 +434,7 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
               customerComment: comment,
               subtotalKgs: total,
               totalKgs: total,
-              items: { create: lines.map((line) => ({ ...line, served: served.has(line.productId) })) },
+              items: { create: lines.map((line) => ({ ...line, served: served.has(`${line.productId}~${line.variantKey ?? ''}`) })) },
             },
           });
           if (existing.tableNumber && existing.tableNumber !== table.number) {
@@ -426,6 +465,12 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       });
 
       const order = await loadOrder(saved.id);
+      void logActivity(
+        waiter.displayName,
+        saved.created ? 'order.created' : 'order.updated',
+        `${saved.created ? 'Принят заказ' : 'Изменён заказ'} ${order!.publicNumber} на ${order!.totalKgs} сом`,
+        table.number,
+      );
       res.status(saved.created ? 201 : 200).json(serializeOrder(order!));
     } catch (error) {
       console.error('waiter.orders.save', error);
@@ -444,7 +489,10 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
         await tx.order.update({ where: { id }, data: { orderStatus: parsed.data.status } });
         if (parsed.data.status === 'COMPLETED') await tx.orderItem.updateMany({ where: { orderId: id }, data: { served: true } });
       });
-      res.json(serializeOrder((await loadOrder(id))!));
+      const updated = (await loadOrder(id))!;
+      const label = { CREATED: 'возвращён в работу', COMPLETED: 'выдан', CANCELLED: 'отменён' }[parsed.data.status];
+      void logActivity(waiterOf(res).displayName, `order.${parsed.data.status.toLowerCase()}`, `Заказ ${updated.publicNumber} ${label}`, updated.tableNumber);
+      res.json(serializeOrder(updated));
     } catch (error) {
       console.error('waiter.orders.status', error);
       res.status(500).json({ error: 'Не удалось изменить заказ.' });

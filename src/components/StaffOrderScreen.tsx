@@ -3,6 +3,8 @@ import { ArrowLeft, Minus, Plus, Save, Search, X } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { tableLabel } from '../lib/bookingRules';
 import { useMenuStore } from '../store/menu';
+import { splitCartKey } from '../store/cart';
+import type { Product } from '../data/menu';
 
 export interface StaffOrder {
   id: string;
@@ -50,11 +52,23 @@ export default function StaffOrderScreen({ table: initialTable, tables, editing,
     ? products.filter((p) => [p.name.ru, p.name.ky, p.name.en, p.name.zh].some((s) => (s ?? '').toLowerCase().includes(q)))
     : products.filter((p) => p.category === current?.id);
 
+  /** Позиция заказа: блюдо и (если есть) выбранный размер. Ключ — «id» или «id~размер». */
+  const resolve = (key: string) => {
+    const { id, variantId } = splitCartKey(key);
+    const product = byKey.get(id);
+    const variant = variantId ? product?.variants?.find((v) => v.id === variantId) : undefined;
+    return {
+      product,
+      price: variant ? variant.price : product?.price ?? 0,
+      label: product ? `${product.name.ru}${variant ? ` (${variant.name.ru})` : ''}` : key,
+    };
+  };
+
   const lines = Object.entries(qty)
     .filter(([, n]) => n > 0)
-    .map(([id, n]) => ({ id, n, product: byKey.get(id) }));
+    .map(([id, n]) => ({ id, n, ...resolve(id) }));
   const count = lines.reduce((sum, l) => sum + l.n, 0);
-  const total = lines.reduce((sum, l) => sum + l.n * (l.product?.price ?? 0), 0);
+  const total = lines.reduce((sum, l) => sum + l.n * l.price, 0);
 
   const change = (id: string, delta: number) =>
     setQty((cur) => {
@@ -118,7 +132,7 @@ export default function StaffOrderScreen({ table: initialTable, tables, editing,
             <ul className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
               {lines.map((l) => (
                 <li key={l.id} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="min-w-0 flex-1 truncate font-semibold">{l.product?.name.ru ?? l.id}</span>
+                  <span className="min-w-0 flex-1 truncate font-semibold">{l.label}</span>
                   <Stepper value={l.n} onMinus={() => change(l.id, -1)} onPlus={() => change(l.id, 1)} small />
                 </li>
               ))}
@@ -164,21 +178,9 @@ export default function StaffOrderScreen({ table: initialTable, tables, editing,
 
         <ul className="space-y-2 px-4 py-3">
           {shown.length === 0 && <li className="py-6 text-center text-mute">Ничего не найдено.</li>}
-          {shown.map((p) => {
-            const n = qty[p.id] ?? 0;
-            const off = p.available === false;
-            return (
-              <li key={p.id} className="menu-card flex items-center gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold leading-snug">{p.name.ru}</p>
-                  <p className="text-sm font-extrabold text-copper-dark dark:text-copper">
-                    {fmt(p.price)} с{off && <span className="ml-2 text-xs font-bold text-brand">нет в наличии</span>}
-                  </p>
-                </div>
-                <Stepper value={n} disabled={off} onMinus={() => change(p.id, -1)} onPlus={() => change(p.id, 1)} />
-              </li>
-            );
-          })}
+          {shown.map((p) => (
+            <DishRows key={p.id} product={p} qty={qty} change={change} />
+          ))}
         </ul>
       </div>
 
@@ -232,5 +234,28 @@ function Stepper({ value, onMinus, onPlus, disabled, small }: { value: number; o
         <Plus size={16} />
       </button>
     </div>
+  );
+}
+
+/** Блюдо в списке выбора: одна строка, а у блюда с размерами — по строке на каждый размер. */
+function DishRows({ product: p, qty, change }: { product: Product; qty: Record<string, number>; change: (key: string, delta: number) => void }) {
+  const off = p.available === false;
+  const rows = p.variants?.length
+    ? p.variants.map((v) => ({ key: `${p.id}~${v.id}`, title: `${p.name.ru} · ${v.name.ru}`, price: v.price }))
+    : [{ key: p.id, title: p.name.ru, price: p.price }];
+  return (
+    <>
+      {rows.map((row) => (
+        <li key={row.key} className="menu-card flex items-center gap-3 p-3">
+          <div className="min-w-0 flex-1">
+            <p className="font-bold leading-snug">{row.title}</p>
+            <p className="text-sm font-extrabold text-copper-dark dark:text-copper">
+              {fmt(row.price)} с{off && <span className="ml-2 text-xs font-bold text-brand">нет в наличии</span>}
+            </p>
+          </div>
+          <Stepper value={qty[row.key] ?? 0} disabled={off} onMinus={() => change(row.key, -1)} onPlus={() => change(row.key, 1)} />
+        </li>
+      ))}
+    </>
   );
 }

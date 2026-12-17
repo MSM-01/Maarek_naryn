@@ -19,6 +19,13 @@ export interface Category {
   image?: string;
 }
 
+/** Размер блюда: 1 / 0,5 порции, малый / большой казан. У каждого размера своя цена. */
+export interface ProductVariant {
+  id: string;
+  name: L10n;
+  price: number;
+}
+
 export interface Product {
   id: string;
   category: string;
@@ -31,6 +38,8 @@ export interface Product {
   vegetarian?: boolean;
   spicy?: boolean;
   popular?: boolean;
+  /** Размеры с ценами. Если есть — `price` равна минимальной («от …»), а в корзину кладётся выбранный размер. */
+  variants?: ProductVariant[];
 }
 
 const L = (ru: string, ky: string, en: string, zh: string): L10n => ({ ru, ky, en, zh });

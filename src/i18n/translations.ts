@@ -1,5 +1,6 @@
 import { RESTAURANT } from '../restaurant';
 import { extraTranslations, type ExtraKey } from './extra';
+import { moreTranslations, type MoreKey } from './more';
 
 const ru = {
   'theme.toggle': 'Тема оформления',
@@ -110,7 +111,7 @@ const ru = {
   'currency': 'с',
 } as const;
 
-export type TKey = keyof typeof ru | ExtraKey;
+export type TKey = keyof typeof ru | ExtraKey | MoreKey;
 
 const ky: Record<keyof typeof ru, string> = {
   'theme.toggle': 'Көрүнүш темасы',
@@ -437,8 +438,8 @@ const zh: Record<keyof typeof ru, string> = {
 };
 
 export const translations = {
-  ru: { ...ru, ...extraTranslations.ru },
-  ky: { ...ky, ...extraTranslations.ky },
-  en: { ...en, ...extraTranslations.en },
-  zh: { ...zh, ...extraTranslations.zh },
+  ru: { ...ru, ...extraTranslations.ru, ...moreTranslations.ru },
+  ky: { ...ky, ...extraTranslations.ky, ...moreTranslations.ky },
+  en: { ...en, ...extraTranslations.en, ...moreTranslations.en },
+  zh: { ...zh, ...extraTranslations.zh, ...moreTranslations.zh },
 } as Record<'ru' | 'ky' | 'en' | 'zh', Record<TKey, string>>;

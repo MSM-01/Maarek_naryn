@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Search, X } from 'lucide-react';
+import { resolveDish } from '../lib/dishKey';
 import ProductImage from './ProductImage';
 import { useMenuStore } from '../store/menu';
 import { useI18n } from '../i18n/useI18n';
@@ -26,7 +27,7 @@ export default function PreorderPicker({ qty, onChange, onClose }: Props) {
     : products.filter((p) => p.category === (active || visible[0]?.id));
 
   const total = useMemo(
-    () => Object.entries(qty).reduce((sum, [id, n]) => sum + n * (products.find((p) => p.id === id)?.price ?? 0), 0),
+    () => Object.entries(qty).reduce((sum, [id, n]) => sum + n * resolveDish(products, id).price, 0),
     [qty, products],
   );
   const count = Object.values(qty).reduce((a, b) => a + b, 0);
@@ -82,36 +83,41 @@ export default function PreorderPicker({ qty, onChange, onClose }: Props) {
       <ul className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
         {shown.length === 0 && <li className="py-8 text-center text-mute">{t('search.empty')}</li>}
         {shown.map((p) => {
-          const n = qty[p.id] ?? 0;
           const off = p.available === false;
-          return (
-            <li key={p.id} className="menu-card flex items-center gap-3 p-2.5">
-              <ProductImage src={p.image} alt="" className="h-16 w-16 shrink-0 rounded-xl" />
-              <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 font-bold leading-snug">{tr(p.name)}</p>
-                <p className="text-sm font-extrabold text-copper-dark dark:text-copper">{money(p.price)}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {n > 0 && (
-                  <>
-                    <button type="button" aria-label="−" onClick={() => change(p.id, -1)} className="flex h-9 w-9 items-center justify-center rounded-full border border-copper/50 bg-bg">
-                      <Minus size={16} />
-                    </button>
-                    <span className="w-6 text-center font-extrabold tabular-nums">{n}</span>
-                  </>
-                )}
-                <button
-                  type="button"
-                  aria-label="+"
-                  disabled={off || n >= 99}
-                  onClick={() => change(p.id, 1)}
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-white disabled:opacity-40"
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-            </li>
-          );
+          const rows = p.variants?.length
+            ? p.variants.map((v) => ({ key: `${p.id}~${v.id}`, title: `${tr(p.name)} · ${tr(v.name)}`, price: v.price }))
+            : [{ key: p.id, title: tr(p.name), price: p.price }];
+          return rows.map((row) => {
+            const n = qty[row.key] ?? 0;
+            return (
+              <li key={row.key} className="menu-card flex items-center gap-3 p-2.5">
+                <ProductImage src={p.image} alt="" className="h-16 w-16 shrink-0 rounded-xl" />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 font-bold leading-snug">{row.title}</p>
+                  <p className="text-sm font-extrabold text-copper-dark dark:text-copper">{money(row.price)}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {n > 0 && (
+                    <>
+                      <button type="button" aria-label="−" onClick={() => change(row.key, -1)} className="flex h-9 w-9 items-center justify-center rounded-full border border-copper/50 bg-bg">
+                        <Minus size={16} />
+                      </button>
+                      <span className="w-6 text-center font-extrabold tabular-nums">{n}</span>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="+"
+                    disabled={off || n >= 99}
+                    onClick={() => change(row.key, 1)}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-white disabled:opacity-40"
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
+              </li>
+            );
+          });
         })}
       </ul>
 

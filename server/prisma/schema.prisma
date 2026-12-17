@@ -92,6 +92,8 @@ model Product {
   vegetarian     Boolean   @default(false)
   spicy          Boolean   @default(false)
   popular        Boolean   @default(false)
+  /// Размеры блюда: [{ id, nameRu, nameKy, nameEn, nameZh, priceKgs }]. Пусто — у блюда одна цена.
+  variants       Json?
   sortOrder      Int       @default(0)
   updatedAt      DateTime  @updatedAt
 }
@@ -115,6 +117,8 @@ model DiningTable {
   seatsMax   Int?
   /// Фото стола для страницы брони.
   imageUrl   String?
+  /// hall — зал, booth — кабинка.
+  zone       String  @default("hall")
   orders     Order[]
 }
 
@@ -128,6 +132,7 @@ model Waiter {
   updatedAt    DateTime        @updatedAt
   sessions     WaiterSession[]
   orders       Order[]
+  reviews      Review[]
 }
 
 model WaiterSession {
@@ -142,7 +147,7 @@ model WaiterSession {
   @@index([expiresAt])
 }
 
-/// Бронь стола с сайта. status: NEW | CONFIRMED | CANCELLED.
+/// Бронь стола с сайта. status: NEW | CONFIRMED | ARRIVED | CANCELLED | NO_SHOW | LEFT.
 model Reservation {
   id            String   @id @default(cuid())
   name          String
@@ -154,6 +159,8 @@ model Reservation {
   tableNumbers  Int[]
   /// Предзаказ блюд к брони: [{ id, name, qty, price }]. Цены берутся из меню на сервере.
   preorder      Json?
+  /// Язык гостя (ru | ky | en | zh): на нём администратор пишет в WhatsApp.
+  lang          String   @default("ru")
   status        String   @default("NEW")
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -202,6 +209,8 @@ model OrderItem {
   lineTotalKgs    Int
   /// Блюдо уже отдано гостю (отметка официанта).
   served          Boolean @default(false)
+  /// Размер блюда (id варианта из Product.variants), если выбран.
+  variantKey      String?
 }
 
 model IntegrationEvent {
@@ -225,4 +234,36 @@ model WebhookEvent {
   receivedAt  DateTime @default(now())
   processedAt DateTime?
   @@unique([provider, externalId])
+}
+
+/// Настройки сайта «ключ — значение»: внешний вид (appearance), настройки отчётов (report).
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Журнал действий: заказы, смена состояния столов, брони.
+model ActivityLog {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  actor       String
+  kind        String
+  message     String
+  tableNumber Int?
+
+  @@index([createdAt])
+}
+
+/// Отзыв гостя об официанте: оценка 1–5 и необязательный комментарий.
+model Review {
+  id        String   @id @default(cuid())
+  waiterId  String
+  waiter    Waiter   @relation(fields: [waiterId], references: [id], onDelete: Cascade)
+  rating    Int
+  comment   String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([waiterId])
+  @@index([createdAt])
 }

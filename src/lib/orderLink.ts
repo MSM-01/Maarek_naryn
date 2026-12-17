@@ -1,6 +1,6 @@
 import type { Order } from '../store/cart';
 
-/** Ссылка из QR чека гостя для официанта: /waiter-order?t=<стол>&n=<номер>&d=<время мс>&i=<id>x<кол-во>,... */
+/** Ссылка из QR чека гостя для официанта: /order?t=<стол>&n=<номер>&d=<время мс>&i=<id>x<кол-во>,... */
 export interface OrderLink {
   table: number | null;
   number: string;
@@ -14,7 +14,7 @@ export function buildOrderLink(order: Order, table: number | null): string {
   params.set('n', order.id);
   params.set('d', String(new Date(order.createdAt).getTime()));
   params.set('i', order.lines.map((l) => `${l.id}x${l.qty}`).join(','));
-  return `${window.location.origin}/waiter-order?${params.toString()}`;
+  return `${window.location.origin}/order?${params.toString()}`;
 }
 
 export function parseOrderLink(search: string): OrderLink | null {

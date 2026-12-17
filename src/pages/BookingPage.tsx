@@ -7,6 +7,7 @@ import { apiRequest } from '../lib/api';
 import { bishkekDay, bookingSlots, bookingStartIso, tableImage, tableLabel, tableSeats } from '../lib/bookingRules';
 import { useHall } from '../store/hall';
 import { useI18n } from '../i18n/useI18n';
+import { resolveDish } from '../lib/dishKey';
 import { RESTAURANT } from '../restaurant';
 
 const LOCALES = { ru: 'ru-RU', ky: 'ky-KG', en: 'en-GB', zh: 'zh-CN' } as const;
@@ -41,9 +42,9 @@ export default function BookingPage() {
   }, [loadHall, refreshMenu]);
 
   const preorderLines = Object.entries(preorder)
-    .map(([id, n]) => ({ id, n, product: products.find((p) => p.id === id) }))
+    .map(([id, n]) => ({ id, n, ...resolveDish(products, id) }))
     .filter((l) => l.product && l.n > 0);
-  const preorderSum = preorderLines.reduce((sum, l) => sum + l.n * (l.product?.price ?? 0), 0);
+  const preorderSum = preorderLines.reduce((sum, l) => sum + l.n * l.price, 0);
 
   const slots = useMemo(() => bookingSlots(day), [day]);
 
@@ -107,6 +108,7 @@ export default function BookingPage() {
           comment,
           start: bookingStartIso(day, time),
           tables: selected,
+          lang,
           items: preorderLines.map((l) => ({ productId: l.id, quantity: l.n })),
         }),
       });
@@ -129,7 +131,7 @@ export default function BookingPage() {
     `Имя: ${name}`,
     `Телефон: ${phone}`,
     comment ? `Пожелания: ${comment}` : '',
-    preorderLines.length ? `Предзаказ:\n${preorderLines.map((l) => `• ${l.product!.name.ru} × ${l.n}`).join('\n')}\nСумма: ${preorderSum} с` : '',
+    preorderLines.length ? `Предзаказ:\n${preorderLines.map((l) => `• ${l.name.ru} × ${l.n}`).join('\n')}\nСумма: ${preorderSum} с` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -296,9 +298,9 @@ export default function BookingPage() {
             {preorderLines.map((l) => (
               <li key={l.id} className="flex justify-between gap-3">
                 <span className="min-w-0 flex-1 truncate font-semibold">
-                  {tr(l.product!.name)} × {l.n}
+                  {tr(l.name)} × {l.n}
                 </span>
-                <span className="font-bold tabular-nums">{money(l.product!.price * l.n)}</span>
+                <span className="font-bold tabular-nums">{money(l.price * l.n)}</span>
               </li>
             ))}
             <li className="flex justify-between border-t border-copper/30 pt-2 font-extrabold">

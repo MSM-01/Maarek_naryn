@@ -41,16 +41,28 @@ interface SettingsState {
   setLang: (lang: Lang) => void;
 }
 
-const initialTheme = read<Theme>(THEME_KEY, ['light', 'dark'], 'light');
+const savedTheme = read<Theme | ''>(THEME_KEY, ['light', 'dark', ''], '');
+const initialTheme: Theme = savedTheme || 'light';
 const initialLang = read<Lang>(LANG_KEY, ['ru', 'ky', 'en', 'zh'], 'ru');
 applyTheme(initialTheme);
 applyLang(initialLang);
+
+/** Гость сам выбирал тему кнопкой в шапке — тогда тема из «Вид» её не перебивает. */
+let themeExplicit = savedTheme !== '';
+
+/** Тема по умолчанию от администратора (например, «Тёмная»), пока гость не выбрал свою. */
+export function setDefaultTheme(mode: Theme) {
+  if (themeExplicit || useSettings.getState().theme === mode) return;
+  applyTheme(mode);
+  useSettings.setState({ theme: mode });
+}
 
 export const useSettings = create<SettingsState>((set, get) => ({
   theme: initialTheme,
   lang: initialLang,
   toggleTheme: () => {
     const next: Theme = get().theme === 'light' ? 'dark' : 'light';
+    themeExplicit = true;
     write(THEME_KEY, next);
     applyTheme(next);
     set({ theme: next });

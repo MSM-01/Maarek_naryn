@@ -1,20 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CalendarCheck, Search, SearchX, X } from 'lucide-react';
+import { Search, SearchX, X } from 'lucide-react';
 import CategoryTabs from '../components/CategoryTabs';
-import ProductCard from '../components/ProductCard';
+import ProductCard, { gridClass } from '../components/ProductCard';
+import { useAppearance } from '../store/appearance';
 import ProductDetails from '../components/ProductDetails';
 import CartBar from '../components/CartBar';
 import type { Product } from '../data/menu';
 import { useI18n } from '../i18n/useI18n';
 import { scrollToId } from '../lib/scroll';
 import { useMenuStore } from '../store/menu';
-import { RESTAURANT } from '../restaurant';
+import { HomeHero } from '../components/HomeHero';
 
 /** Высота липких шапки (64px) и ленты категорий (~62px). */
 const STICKY_OFFSET = 132;
-
-const GRID = 'grid grid-cols-2 gap-x-3.5 gap-y-6 pt-1 md:grid-cols-3';
 
 export default function MenuPage() {
   const { t, tr, lang } = useI18n();
@@ -25,6 +23,7 @@ export default function MenuPage() {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState('');
   const [selected, setSelected] = useState<Product | null>(null);
+  const GRID = gridClass(useAppearance((s) => s.appearance.cardStyle));
 
   const searching = query.trim().length > 0;
 
@@ -99,16 +98,7 @@ export default function MenuPage() {
         </div>
       )}
       <div className="px-4 pt-4 sm:px-5">
-        <div className="hero-banner flex items-center justify-between gap-3 px-5 py-4">
-          <div className="min-w-0">
-            <p className="font-display text-xs font-semibold uppercase tracking-wide text-brand dark:text-ink">{t('hero.welcome')}</p>
-            <p className="font-display text-xl font-bold uppercase tracking-[0.12em] text-copper">{lang === 'en' || lang === 'zh' ? 'Maarek' : RESTAURANT.name}</p>
-          </div>
-          <Link to="/booking" className="btn-primary !min-h-11 shrink-0 !rounded-xl !px-3.5 !text-sm">
-            <CalendarCheck size={18} />
-            {t('hero.book')}
-          </Link>
-        </div>
+        <HomeHero />
       </div>
       <div className="px-4 pb-1 pt-4 sm:px-5">
         <label className="relative block">

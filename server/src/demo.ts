@@ -1,0 +1,22 @@
+import { prisma } from './db.js';
+
+export const isDemoMode = () => process.env.DEMO_MODE === 'true';
+
+/**
+ * Сброс демо-данных: заказы, брони, журнал, внешний вид; столы свободны; блюда снова видны и в наличии;
+ * блюда и разделы, добавленные в админке, удаляются. Тексты и цены меню возвращает `npm run demo:reset`.
+ */
+export async function resetDemoData(): Promise<void> {
+  await prisma.$transaction([
+    prisma.order.deleteMany({}),
+    prisma.reservation.deleteMany({}),
+    prisma.activityLog.deleteMany({}),
+    prisma.review.deleteMany({}),
+    prisma.setting.deleteMany({}),
+    prisma.diningTable.updateMany({ data: { hallStatus: 'FREE' } }),
+    prisma.product.deleteMany({ where: { externalId: { startsWith: 'dish-' } } }),
+    prisma.product.updateMany({ data: { active: true, available: true } }),
+    prisma.category.deleteMany({ where: { externalId: { startsWith: 'category-' }, products: { none: {} } } }),
+    prisma.category.updateMany({ data: { active: true } }),
+  ]);
+}

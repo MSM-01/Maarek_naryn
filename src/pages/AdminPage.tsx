@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { ImagePlus, Languages, LogOut, Plus, Save, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ImagePlus, Languages, LogOut, Plus, RotateCcw, Save, Search, Trash2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminBookings from '../components/AdminBookings';
 import AdminWaiters from '../components/AdminWaiters';
+import AdminVariants, { type VariantForm } from '../components/AdminVariants';
+import AdminAppearance from '../components/AdminAppearance';
+import AdminReports from '../components/AdminReports';
 import ProductImage from '../components/ProductImage';
 import DishBadges from '../components/DishBadges';
 import { apiRequest, uploadBinary } from '../lib/api';
@@ -41,6 +44,7 @@ interface AdminProduct {
   vegetarian: boolean;
   spicy: boolean;
   popular: boolean;
+  variants?: VariantForm[] | null;
   sortOrder: number;
 }
 
@@ -76,6 +80,7 @@ interface ProductForm {
   vegetarian: boolean;
   spicy: boolean;
   popular: boolean;
+  variants: VariantForm[];
   sortOrder: number;
 }
 
@@ -159,6 +164,29 @@ async function translateForSave<T extends TextFields>(form: T, original?: TextFi
   }
 }
 
+function productBody(item: AdminProduct, sortOrder: number) {
+  return {
+    categoryId: item.categoryId,
+    nameRu: item.nameRu,
+    nameKy: item.nameKy ?? '',
+    nameEn: item.nameEn,
+    nameZh: item.nameZh ?? '',
+    descriptionRu: item.descriptionRu,
+    descriptionKy: item.descriptionKy ?? '',
+    descriptionEn: item.descriptionEn,
+    descriptionZh: item.descriptionZh ?? '',
+    priceKgs: item.priceKgs,
+    imageUrl: item.imageUrl,
+    available: item.available,
+    active: item.active,
+    vegetarian: item.vegetarian ?? false,
+    spicy: item.spicy ?? false,
+    popular: item.popular ?? false,
+    variants: item.variants ?? [],
+    sortOrder,
+  };
+}
+
 const blankCategory: CategoryForm = { imageUrl: '', nameRu: '', nameKy: '', nameEn: '', nameZh: '', active: true, sortOrder: 0 };
 const blankProduct = (categoryId = ''): ProductForm => ({
   categoryId,
@@ -177,6 +205,7 @@ const blankProduct = (categoryId = ''): ProductForm => ({
   vegetarian: false,
   spicy: false,
   popular: false,
+  variants: [],
   sortOrder: 0,
 });
 
@@ -185,12 +214,16 @@ export default function AdminPage() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [username, setUsername] = useState('');
+  const [demo, setDemo] = useState(false);
   const [password, setPassword] = useState('');
   const [catalog, setCatalog] = useState<Catalog>({ categories: [], products: [] });
   const [categoryForm, setCategoryForm] = useState<CategoryForm>(blankCategory);
   const [productForm, setProductForm] = useState<ProductForm>(blankProduct());
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [positionInput, setPositionInput] = useState('');
+  const [catPosition, setCatPosition] = useState('');
+  const [dishSearch, setDishSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
@@ -204,8 +237,9 @@ export default function AdminPage() {
   const [categoryImageError, setCategoryImageError] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
-  const tab: 'menu' | 'bookings' | 'waiters' = rawTab === 'bookings' || rawTab === 'waiters' ? rawTab : 'menu';
-  const setTab = (next: 'menu' | 'bookings' | 'waiters') => setSearchParams(next === 'menu' ? {} : { tab: next }, { replace: true });
+  type Tab = 'menu' | 'bookings' | 'waiters' | 'reports' | 'view';
+  const tab: Tab = rawTab === 'bookings' || rawTab === 'waiters' || rawTab === 'reports' || rawTab === 'view' ? rawTab : 'menu';
+  const setTab = (next: Tab) => setSearchParams(next === 'menu' ? {} : { tab: next }, { replace: true });
 
   useEffect(() => {
     if (!imagePreview.startsWith('blob:')) return;
@@ -222,9 +256,10 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    apiRequest<{ username: string }>('/admin/session')
+    apiRequest<{ username: string; demo?: boolean }>('/admin/session')
       .then((session) => {
         setUsername(session.username);
+        setDemo(Boolean(session.demo));
         setAuthenticated(true);
       })
       .catch((sessionError: unknown) => {
@@ -246,6 +281,33 @@ export default function AdminPage() {
       setError(loadError instanceof Error ? loadError.message : 'Не удалось загрузить каталог.');
     });
   }, [authenticated, loadCatalog]);
+
+  // Счётчик новых заявок на бронь: на вкладке «Брони» и в заголовке окна. Обновляется раз в 30 секунд.
+  const [newBookings, setNewBookings] = useState(0);
+  useEffect(() => {
+    if (!authenticated) return;
+    let stopped = false;
+    const poll = () => {
+      if (document.visibilityState !== 'visible') return;
+      apiRequest<{ newCount: number }>('/admin/reservations/summary')
+        .then((r) => !stopped && setNewBookings(r.newCount))
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = window.setInterval(poll, 30_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [authenticated]);
+
+  useEffect(() => {
+    const base = `${RESTAURANT.name} — меню`;
+    document.title = authenticated && newBookings > 0 ? `(${newBookings}) Новые брони — ${RESTAURANT.name}` : base;
+    return () => {
+      document.title = base;
+    };
+  }, [authenticated, newBookings]);
 
   const runAction = async (action: () => Promise<void>, successMessage: string) => {
     setBusy(true);
@@ -269,6 +331,7 @@ export default function AdminPage() {
         body: JSON.stringify({ username, password }),
       });
       setUsername(session.username);
+      apiRequest<{ demo: boolean }>('/admin/demo').then((d) => setDemo(d.demo)).catch(() => undefined);
       setPassword('');
       setAuthenticated(true);
     }, 'Вход выполнен.');
@@ -288,10 +351,12 @@ export default function AdminPage() {
       const original = catalog.categories.find((category) => category.id === editingCategoryId);
       const { form, warning } = await translateForSave(categoryForm, original);
       if (form !== categoryForm) setCategoryForm(form);
-      await apiRequest(`/admin/categories${editingCategoryId ? `/${editingCategoryId}` : ''}`, {
+      const saved = await apiRequest<{ id: string }>(`/admin/categories${editingCategoryId ? `/${editingCategoryId}` : ''}`, {
         method: editingCategoryId ? 'PUT' : 'POST',
         body: JSON.stringify({ ...form, imageUrl: form.imageUrl?.trim() ? form.imageUrl : null }),
       });
+      await placeCategory(saved.id, catPosition);
+      setCatPosition('');
       await loadCatalog();
       await useMenuStore.getState().refresh();
       setCategoryForm(blankCategory);
@@ -304,15 +369,30 @@ export default function AdminPage() {
     event.preventDefault();
     await runAction(async () => {
       const original = catalog.products.find((product) => product.id === editingProductId);
-      const { form, warning } = await translateForSave(productForm, original);
+      const { form: translated, warning } = await translateForSave(productForm, original);
+      // Названия размеров на других языках: берём перевод для пустых полей (если перевод недоступен — остаётся русский).
+      const variants = await Promise.all(
+        translated.variants.map(async (v) => {
+          if (v.nameKy && v.nameEn && v.nameZh) return v;
+          try {
+            const tr = await requestTranslation(v.nameRu);
+            return { ...v, nameKy: v.nameKy || tr.nameKy, nameEn: v.nameEn || tr.nameEn, nameZh: v.nameZh || tr.nameZh || '' };
+          } catch {
+            return { ...v, nameKy: v.nameKy || v.nameRu, nameEn: v.nameEn || v.nameRu, nameZh: v.nameZh || v.nameRu };
+          }
+        }),
+      );
+      const form = { ...translated, variants, priceKgs: variants.length ? Math.min(...variants.map((v) => v.priceKgs)) : translated.priceKgs };
       if (form !== productForm) setProductForm(form);
-      await apiRequest(`/admin/products${editingProductId ? `/${editingProductId}` : ''}`, {
+      const saved = await apiRequest<{ id: string }>(`/admin/products${editingProductId ? `/${editingProductId}` : ''}`, {
         method: editingProductId ? 'PUT' : 'POST',
         body: JSON.stringify({
           ...form,
           imageUrl: form.imageUrl.trim() || null,
         }),
       });
+      await placeInCategory(saved.id, form.categoryId, positionInput);
+      setPositionInput('');
       await loadCatalog();
       await useMenuStore.getState().refresh();
       setProductForm(blankProduct(catalog.categories[0]?.id ?? ''));
@@ -426,6 +506,7 @@ export default function AdminPage() {
       sortOrder: category.sortOrder,
     });
     setEditingCategoryId(category.id);
+    setCatPosition(String(catalog.categories.findIndex((c) => c.id === category.id) + 1));
   };
 
   const editProduct = (product: AdminProduct) => {
@@ -446,11 +527,13 @@ export default function AdminPage() {
       vegetarian: product.vegetarian ?? false,
       spicy: product.spicy ?? false,
       popular: product.popular ?? false,
+      variants: product.variants ?? [],
       sortOrder: product.sortOrder,
     });
     setImagePreview(product.imageUrl ?? '');
     setImageUploadError('');
     setEditingProductId(product.id);
+    setPositionInput(String(catalog.products.filter((p) => p.categoryId === product.categoryId).findIndex((p) => p.id === product.id) + 1));
   };
 
   const updateProduct = async (product: AdminProduct, changes: Partial<ProductForm>, successMessage: string) => {
@@ -474,6 +557,7 @@ export default function AdminPage() {
           vegetarian: product.vegetarian ?? false,
           spicy: product.spicy ?? false,
           popular: product.popular ?? false,
+          variants: product.variants ?? [],
           sortOrder: product.sortOrder,
           ...changes,
         }),
@@ -499,6 +583,123 @@ export default function AdminPage() {
       await loadCatalog();
       await useMenuStore.getState().refresh();
     }, 'Категория удалена.');
+  };
+
+  /** Ставит раздел на нужный номер в списке (пусто — в конец), остальные сдвигаются. */
+  const placeCategory = async (categoryId: string, position: string) => {
+    const fresh = await apiRequest<Catalog>('/admin/catalog');
+    const me = fresh.categories.find((c) => c.id === categoryId);
+    if (!me) return;
+    const others = fresh.categories.filter((c) => c.id !== categoryId);
+    const at = position.trim() ? Math.min(Math.max(Number(position) - 1, 0), others.length) : others.length;
+    const order = [...others.slice(0, at), me, ...others.slice(at)];
+    for (const [index, item] of order.entries()) {
+      if (item.sortOrder === index + 1) continue;
+      await apiRequest(`/admin/categories/${item.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          nameRu: item.nameRu,
+          nameKy: item.nameKy ?? '',
+          nameEn: item.nameEn,
+          nameZh: item.nameZh ?? '',
+          imageUrl: item.imageUrl || null,
+          active: item.active,
+          sortOrder: index + 1,
+        }),
+      });
+    }
+  };
+
+  /** Ставит блюдо на нужный номер в категории (пусто — в конец), остальные сдвигаются. */
+  const placeInCategory = async (productId: string, categoryId: string, position: string) => {
+    const fresh = await apiRequest<Catalog>('/admin/catalog');
+    const group = fresh.products.filter((p) => p.categoryId === categoryId);
+    const me = group.find((p) => p.id === productId);
+    if (!me) return;
+    const others = group.filter((p) => p.id !== productId);
+    const at = position.trim() ? Math.min(Math.max(Number(position) - 1, 0), others.length) : others.length;
+    const order = [...others.slice(0, at), me, ...others.slice(at)];
+    for (const [index, item] of order.entries()) {
+      if (item.sortOrder === index + 1) continue;
+      await apiRequest(`/admin/products/${item.id}`, { method: 'PUT', body: JSON.stringify(productBody(item, index + 1)) });
+    }
+  };
+
+  /** Меняет блюдо или категорию местами с соседом (▲ / ▼). Нумерация в списке — с 1. */
+  const moveCategory = async (index: number, delta: -1 | 1) => {
+    const list = catalog.categories;
+    const other = index + delta;
+    if (other < 0 || other >= list.length) return;
+    const order = list.map((c) => c.id);
+    [order[index], order[other]] = [order[other], order[index]];
+    await runAction(async () => {
+      for (const [position, id] of order.entries()) {
+        const category = list.find((c) => c.id === id)!;
+        if (category.sortOrder === position + 1) continue;
+        await apiRequest(`/admin/categories/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            nameRu: category.nameRu,
+            nameKy: category.nameKy ?? '',
+            nameEn: category.nameEn,
+            nameZh: category.nameZh ?? '',
+            imageUrl: category.imageUrl || null,
+            active: category.active,
+            sortOrder: position + 1,
+          }),
+        });
+      }
+      await loadCatalog();
+      await useMenuStore.getState().refresh();
+    }, 'Порядок разделов изменён.');
+  };
+
+  const moveProduct = async (product: AdminProduct, delta: -1 | 1) => {
+    const group = catalog.products.filter((p) => p.categoryId === product.categoryId);
+    const index = group.findIndex((p) => p.id === product.id);
+    const other = index + delta;
+    if (other < 0 || other >= group.length) return;
+    const order = [...group];
+    [order[index], order[other]] = [order[other], order[index]];
+    await runAction(async () => {
+      for (const [position, item] of order.entries()) {
+        if (item.sortOrder === position + 1) continue;
+        await apiRequest(`/admin/products/${item.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            categoryId: item.categoryId,
+            nameRu: item.nameRu,
+            nameKy: item.nameKy ?? '',
+            nameEn: item.nameEn,
+            nameZh: item.nameZh ?? '',
+            descriptionRu: item.descriptionRu,
+            descriptionKy: item.descriptionKy ?? '',
+            descriptionEn: item.descriptionEn,
+            descriptionZh: item.descriptionZh ?? '',
+            priceKgs: item.priceKgs,
+            imageUrl: item.imageUrl,
+            available: item.available,
+            active: item.active,
+            vegetarian: item.vegetarian ?? false,
+            spicy: item.spicy ?? false,
+            popular: item.popular ?? false,
+            variants: item.variants ?? [],
+            sortOrder: position + 1,
+          }),
+        });
+      }
+      await loadCatalog();
+      await useMenuStore.getState().refresh();
+    }, 'Порядок блюд изменён.');
+  };
+
+  const resetDemo = async () => {
+    if (!window.confirm('Сбросить демо? Заказы, брони и журнал будут удалены, блюда, добавленные вручную, тоже.')) return;
+    await runAction(async () => {
+      await apiRequest('/admin/demo-reset', { method: 'POST' });
+      await loadCatalog();
+      await useMenuStore.getState().refresh();
+    }, 'Демо сброшено.');
   };
 
   if (checkingSession) {
@@ -557,7 +758,7 @@ export default function AdminPage() {
       ) : (
         <div className="space-y-6">
           <div role="tablist" className="flex gap-1.5 rounded-2xl border border-line bg-surface p-1.5">
-            {([['menu', 'Меню'], ['bookings', 'Брони'], ['waiters', 'Официанты']] as const).map(([id, label]) => (
+            {([['menu', 'Меню'], ['bookings', 'Брони'], ['waiters', 'Официанты'], ['reports', 'Отчёты'], ['view', 'Вид']] as const).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
@@ -567,11 +768,16 @@ export default function AdminPage() {
                 className={`min-w-0 flex-1 rounded-xl px-2 py-2.5 text-sm font-bold transition ${tab === id ? 'bg-brand text-white shadow' : 'text-mute hover:text-ink'}`}
               >
                 {label}
+                {id === 'bookings' && newBookings > 0 && (
+                  <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-extrabold text-white">{newBookings}</span>
+                )}
               </button>
             ))}
           </div>
           {tab === 'bookings' && <AdminBookings />}
           {tab === 'waiters' && <AdminWaiters />}
+          {tab === 'reports' && <AdminReports />}
+          {tab === 'view' && <AdminAppearance />}
           <div className={`space-y-8 ${tab === 'menu' ? '' : 'hidden'}`}>
           <section className="rounded-3xl border border-line bg-surface p-4 sm:p-6">
             <div className="mb-5 flex items-center justify-between gap-3">
@@ -579,47 +785,34 @@ export default function AdminPage() {
               <span className="text-sm text-mute">Вошли как {username}</span>
             </div>
             <form onSubmit={handleCategorySubmit} className="grid gap-3 sm:grid-cols-2">
-              <input
-                required
-                aria-label="Название категории на русском"
-                placeholder="Название на русском"
-                value={categoryForm.nameRu}
-                onChange={(event) => setCategoryForm({ ...categoryForm, nameRu: event.target.value })}
-                className="admin-input"
-              />
-              <input
-                aria-label="Название категории на кыргызском"
-                placeholder="На кыргызском — переведётся автоматически"
-                value={categoryForm.nameKy}
-                onChange={(event) => setCategoryForm({ ...categoryForm, nameKy: event.target.value })}
-                className="admin-input"
-              />
-              <input
-                aria-label="Название категории на английском"
-                placeholder="На английском — переведётся автоматически"
-                value={categoryForm.nameEn}
-                onChange={(event) => setCategoryForm({ ...categoryForm, nameEn: event.target.value })}
-                className="admin-input"
-              />
-              <input
-                aria-label="Название категории на китайском"
-                placeholder="На китайском — переведётся автоматически"
-                value={categoryForm.nameZh ?? ''}
-                onChange={(event) => setCategoryForm({ ...categoryForm, nameZh: event.target.value })}
-                className="admin-input"
-              />
-              <label className="flex min-h-12 items-center gap-2 text-sm font-semibold">
-                <input
-                  type="checkbox"
-                  checked={categoryForm.active}
-                  onChange={(event) => setCategoryForm({ ...categoryForm, active: event.target.checked })}
-                />
-                Показывать категорию в меню
+              <label className="admin-label sm:col-span-2">
+                Название на русском
+                <input required value={categoryForm.nameRu} onChange={(event) => setCategoryForm({ ...categoryForm, nameRu: event.target.value })} className="admin-input" />
               </label>
-              <button type="button" disabled={busy || translating} onClick={() => void translateCategory()} className="btn-secondary min-h-12">
-                <Languages size={18} />
-                {translating ? 'Переводим…' : 'Перевести с русского'}
-              </button>
+              <p className="text-xs text-mute sm:col-span-2">
+                Пишите только по-русски: кыргызский, английский и китайский переводы появятся автоматически при сохранении.
+              </p>
+              <details className="rounded-2xl border border-line bg-bg p-3 sm:col-span-2">
+                <summary className="cursor-pointer text-sm font-bold">Переводы (необязательно, заполняются сами)</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <label className="admin-label">
+                    На кыргызском
+                    <input value={categoryForm.nameKy} onChange={(event) => setCategoryForm({ ...categoryForm, nameKy: event.target.value })} className="admin-input" />
+                  </label>
+                  <label className="admin-label">
+                    На английском
+                    <input value={categoryForm.nameEn} onChange={(event) => setCategoryForm({ ...categoryForm, nameEn: event.target.value })} className="admin-input" />
+                  </label>
+                  <label className="admin-label">
+                    На китайском
+                    <input value={categoryForm.nameZh ?? ''} onChange={(event) => setCategoryForm({ ...categoryForm, nameZh: event.target.value })} className="admin-input" />
+                  </label>
+                  <button type="button" disabled={busy || translating} onClick={() => void translateCategory()} className="btn-secondary min-h-12 sm:col-span-3">
+                    <Languages size={18} />
+                    {translating ? 'Переводим…' : 'Перевести с русского'}
+                  </button>
+                </div>
+              </details>
               <div className="admin-label sm:col-span-2">
                 Фото раздела (для карусели на главной)
                 <div className="flex flex-wrap items-center gap-3">
@@ -641,15 +834,14 @@ export default function AdminPage() {
                 {categoryImageError && <span role="alert" className="text-sm font-semibold text-brand">{categoryImageError}</span>}
                 <span className="text-xs font-medium text-mute">Не забудьте нажать «Сохранить категорию».</span>
               </div>
-              <label className="admin-label">
-                Порядок
-                <input
-                  type="number"
-                  min="0"
-                  value={categoryForm.sortOrder}
-                  onChange={(event) => setCategoryForm({ ...categoryForm, sortOrder: Number(event.target.value) })}
-                  className="admin-input"
-                />
+              <div className="admin-label sm:col-span-2">
+                <label htmlFor="cat-position">Номер в списке (1 — первая; пусто — в конец)</label>
+                <input id="cat-position" type="number" min="1" placeholder="в конец" value={catPosition} onChange={(event) => setCatPosition(event.target.value)} className="admin-input sm:max-w-xs" />
+                <span className="text-xs font-medium text-mute">Меняйте номер — разделы меняются местами. Новый встанет на этот номер, остальные сдвигаются.</span>
+              </div>
+              <label className="flex min-h-12 items-center gap-2 text-sm font-semibold sm:col-span-2">
+                <input type="checkbox" checked={categoryForm.active} onChange={(event) => setCategoryForm({ ...categoryForm, active: event.target.checked })} />
+                Показывать категорию в меню
               </label>
               <div className="flex gap-2">
                 <button type="submit" disabled={busy || translating || categoryImageUploading} className="btn-primary flex-1">
@@ -657,20 +849,26 @@ export default function AdminPage() {
                   {editingCategoryId ? 'Сохранить категорию' : 'Добавить категорию'}
                 </button>
                 {editingCategoryId && (
-                  <button type="button" onClick={() => { setEditingCategoryId(null); setCategoryForm(blankCategory); }} className="btn-secondary" aria-label="Отменить редактирование">
+                  <button type="button" onClick={() => { setEditingCategoryId(null); setCategoryForm(blankCategory); setCatPosition(''); }} className="btn-secondary" aria-label="Отменить редактирование">
                     <X size={18} />
                   </button>
                 )}
               </div>
             </form>
             <ul className="mt-5 divide-y divide-line">
-              {catalog.categories.map((category) => (
+              {catalog.categories.map((category, index) => (
                 <li key={category.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div>
-                    <p className="font-bold">{category.nameRu} <span className="font-medium text-mute">/ {category.nameEn}</span></p>
+                    <p className="font-bold"><span className="mr-2">№{index + 1}</span>{category.nameRu} <span className="font-medium text-mute">/ {category.nameEn}</span></p>
                     <p className="text-xs text-mute">{category.active ? 'Опубликована' : 'Скрыта'}</p>
                   </div>
                   <div className="flex gap-2">
+                    <button type="button" disabled={busy || index === 0} onClick={() => void moveCategory(index, -1)} className="icon-btn !h-10 !w-10 disabled:opacity-30" aria-label={`Поднять ${category.nameRu}`}>
+                      <ArrowUp size={17} />
+                    </button>
+                    <button type="button" disabled={busy || index === catalog.categories.length - 1} onClick={() => void moveCategory(index, 1)} className="icon-btn !h-10 !w-10 disabled:opacity-30" aria-label={`Опустить ${category.nameRu}`}>
+                      <ArrowDown size={17} />
+                    </button>
                     <button type="button" onClick={() => editCategory(category)} className="btn-secondary min-h-10">Изменить</button>
                     <button type="button" disabled={busy} onClick={() => void removeCategory(category)} className="icon-btn !h-10 !w-10 text-brand" aria-label={`Удалить ${category.nameRu}`}>
                       <Trash2 size={17} />
@@ -692,51 +890,54 @@ export default function AdminPage() {
                   <input required value={productForm.nameRu} onChange={(event) => setProductForm({ ...productForm, nameRu: event.target.value })} className="admin-input" />
                 </label>
                 <label className="admin-label">
-                  Название на кыргызском
-                  <input value={productForm.nameKy} onChange={(event) => setProductForm({ ...productForm, nameKy: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Название на английском
-                  <input value={productForm.nameEn} onChange={(event) => setProductForm({ ...productForm, nameEn: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Название на китайском
-                  <input value={productForm.nameZh ?? ''} onChange={(event) => setProductForm({ ...productForm, nameZh: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Описание на китайском
-                  <textarea rows={3} value={productForm.descriptionZh ?? ''} onChange={(event) => setProductForm({ ...productForm, descriptionZh: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
                   Описание на русском
                   <textarea rows={3} value={productForm.descriptionRu} onChange={(event) => setProductForm({ ...productForm, descriptionRu: event.target.value })} className="admin-input" />
                 </label>
-                <label className="admin-label">
-                  Описание на кыргызском
-                  <textarea rows={3} value={productForm.descriptionKy} onChange={(event) => setProductForm({ ...productForm, descriptionKy: event.target.value })} className="admin-input" />
-                </label>
-                <label className="admin-label">
-                  Описание на английском
-                  <textarea rows={3} value={productForm.descriptionEn} onChange={(event) => setProductForm({ ...productForm, descriptionEn: event.target.value })} className="admin-input" />
-                </label>
-                <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-                  <button type="button" disabled={busy || translating} onClick={() => void translateProduct()} className="btn-secondary min-h-12">
-                    <Languages size={18} />
-                    {translating ? 'Переводим…' : 'Перевести с русского'}
-                  </button>
-                  <p className="flex-1 text-xs text-mute">
-                    Достаточно заполнить русский текст: кыргызский и английский переводы заполнятся при сохранении,
-                    а при изменении русского текста — обновятся. Перевод, поправленный вручную в этой же правке, останется как есть.
-                  </p>
-                </div>
+                <p className="text-xs text-mute sm:col-span-2">
+                  Пишите только по-русски: кыргызский, английский и китайский переводы появятся автоматически при сохранении и обновятся, если вы измените русский текст.
+                </p>
+                <details className="rounded-2xl border border-line bg-bg p-3 sm:col-span-2">
+                  <summary className="cursor-pointer text-sm font-bold">Переводы (необязательно, заполняются сами)</summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <label className="admin-label">
+                      Название на кыргызском
+                      <input value={productForm.nameKy} onChange={(event) => setProductForm({ ...productForm, nameKy: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Описание на кыргызском
+                      <textarea rows={2} value={productForm.descriptionKy} onChange={(event) => setProductForm({ ...productForm, descriptionKy: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Название на английском
+                      <input value={productForm.nameEn} onChange={(event) => setProductForm({ ...productForm, nameEn: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Описание на английском
+                      <textarea rows={2} value={productForm.descriptionEn} onChange={(event) => setProductForm({ ...productForm, descriptionEn: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Название на китайском
+                      <input value={productForm.nameZh ?? ''} onChange={(event) => setProductForm({ ...productForm, nameZh: event.target.value })} className="admin-input" />
+                    </label>
+                    <label className="admin-label">
+                      Описание на китайском
+                      <textarea rows={2} value={productForm.descriptionZh ?? ''} onChange={(event) => setProductForm({ ...productForm, descriptionZh: event.target.value })} className="admin-input" />
+                    </label>
+                    <button type="button" disabled={busy || translating} onClick={() => void translateProduct()} className="btn-secondary min-h-12 sm:col-span-2">
+                      <Languages size={18} />
+                      {translating ? 'Переводим…' : 'Перевести с русского'}
+                    </button>
+                  </div>
+                </details>
                 <label className="admin-label">
                   Цена (сом)
                   <input
-                    required
+                    required={productForm.variants.length === 0}
+                    disabled={productForm.variants.length > 0}
                     type="number"
                     min="1"
                     step="1"
-                    value={productForm.priceKgs || ''}
+                    value={productForm.variants.length > 0 ? '' : productForm.priceKgs || ''}
                     onChange={(event) => setProductForm({ ...productForm, priceKgs: Number(event.target.value) })}
                     className="admin-input"
                   />
@@ -790,10 +991,20 @@ export default function AdminPage() {
                     />
                   </label>
                 </div>
-                <label className="admin-label">
-                  Порядок в меню
-                  <input type="number" min="0" value={productForm.sortOrder} onChange={(event) => setProductForm({ ...productForm, sortOrder: Number(event.target.value) })} className="admin-input" />
-                </label>
+                <div className="admin-label sm:col-span-2">
+                  <label htmlFor="dish-position">Номер в категории (1 — первое; пусто — в конец)</label>
+                  <input
+                    id="dish-position"
+                    type="number"
+                    min="1"
+                    placeholder="в конец"
+                    value={positionInput}
+                    onChange={(event) => setPositionInput(event.target.value)}
+                    className="admin-input sm:max-w-xs"
+                  />
+                  <span className="text-xs font-medium text-mute">Меняйте номер — блюда меняются местами (со всеми размерами). Новое встанет на этот номер, остальные сдвигаются.</span>
+                </div>
+                <AdminVariants value={productForm.variants} basePrice={productForm.priceKgs} onChange={(variants) => setProductForm({ ...productForm, variants })} />
                 <fieldset className="grid gap-1 rounded-2xl border border-line bg-surface p-3 sm:col-span-2">
                   <legend className="px-1 text-sm font-extrabold">Значки на карточке блюда</legend>
                   <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
@@ -823,7 +1034,7 @@ export default function AdminPage() {
                     {editingProductId ? 'Сохранить блюдо' : 'Добавить блюдо'}
                   </button>
                   {editingProductId && (
-                    <button type="button" onClick={() => { setEditingProductId(null); setProductForm(blankProduct(catalog.categories[0]?.id ?? '')); setImagePreview(''); setImageUploadError(''); }} className="btn-secondary" aria-label="Отменить редактирование">
+                    <button type="button" onClick={() => { setEditingProductId(null); setProductForm(blankProduct(catalog.categories[0]?.id ?? '')); setImagePreview(''); setImageUploadError(''); setPositionInput(''); }} className="btn-secondary" aria-label="Отменить редактирование">
                       <X size={18} />
                     </button>
                   )}
@@ -831,23 +1042,40 @@ export default function AdminPage() {
               </form>
             )}
 
-            <div className="mt-6 space-y-3">
-              {catalog.products.map((product) => (
+            <label className="relative mt-6 block">
+              <span className="sr-only">Найти блюдо по названию</span>
+              <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-mute" />
+              <input type="search" value={dishSearch} onChange={(e) => setDishSearch(e.target.value)} placeholder="Найти блюдо по названию…" className="admin-input pl-11" />
+            </label>
+            <div className="mt-4 space-y-3">
+              {catalog.products.filter((p) => !dishSearch.trim() || `${p.nameRu} ${p.nameEn}`.toLowerCase().includes(dishSearch.trim().toLowerCase())).map((product) => {
+                const group = catalog.products.filter((p) => p.categoryId === product.categoryId);
+                const position = group.findIndex((p) => p.id === product.id);
+                return (
                 <article key={product.id} className="rounded-2xl border border-line bg-bg p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h3 className="flex flex-wrap items-center gap-2 font-extrabold">
-                        <span>{product.nameRu} <span className="font-medium text-mute">/ {product.nameEn}</span></span>
+                        <span><span className="mr-2">№{position + 1}</span>{product.nameRu} <span className="font-medium text-mute">/ {product.nameEn}</span></span>
                         <DishBadges vegetarian={product.vegetarian} spicy={product.spicy} popular={product.popular} />
                       </h3>
                       <p className="mt-1 text-sm text-mute">
-                        {product.category.nameRu} · {product.priceKgs.toLocaleString('ru-RU')} с
+                        {product.category.nameRu} ·{' '}
+                        {product.variants?.length
+                          ? product.variants.map((v) => `${v.nameRu} ${v.priceKgs.toLocaleString('ru-RU')} с`).join(' · ')
+                          : `${product.priceKgs.toLocaleString('ru-RU')} с`}
                       </p>
                       <p className="mt-1 text-xs font-bold text-brand">
                         {!product.active ? 'Скрыто' : product.available ? 'Доступно' : 'Временно нет в наличии'}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled={busy || position === 0} onClick={() => void moveProduct(product, -1)} className="icon-btn !h-10 !w-10 disabled:opacity-30" aria-label={`Поднять ${product.nameRu}`}>
+                        <ArrowUp size={17} />
+                      </button>
+                      <button type="button" disabled={busy || position === group.length - 1} onClick={() => void moveProduct(product, 1)} className="icon-btn !h-10 !w-10 disabled:opacity-30" aria-label={`Опустить ${product.nameRu}`}>
+                        <ArrowDown size={17} />
+                      </button>
                       <button type="button" disabled={busy} onClick={() => void updateProduct(product, { available: !product.available }, product.available ? 'Блюдо отмечено как временно недоступное.' : 'Блюдо снова доступно.')} className="btn-secondary min-h-10">
                         {product.available ? 'Нет в наличии' : 'Снова доступно'}
                       </button>
@@ -864,9 +1092,20 @@ export default function AdminPage() {
                     </div>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </section>
+          {demo && (
+            <section className="rounded-3xl border border-dashed border-copper bg-surface p-4 sm:p-6">
+              <h2 className="font-display text-xl">Демо-режим</h2>
+              <p className="mt-2 text-sm text-mute">Сайт работает как демонстрация. Кнопка вернёт меню и данные к исходному виду (то же делает команда <code>npm run demo:reset</code> на сервере).</p>
+              <button type="button" disabled={busy} onClick={() => void resetDemo()} className="btn-secondary mt-4">
+                <RotateCcw size={18} />
+                Сбросить демо-меню
+              </button>
+            </section>
+          )}
           </div>
         </div>
       )}

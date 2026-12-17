@@ -58,6 +58,18 @@ function ReceiptBody({ order, size, large }: { order: Order; size: number; large
         <dd className="text-right text-[1.15em] font-extrabold tracking-wide">{order.id}</dd>
         <dt className="text-neutral-500">{t('receipt.date')}</dt>
         <dd className="text-right font-semibold">{date}</dd>
+        {order.mode && order.mode !== 'hall' && (
+          <>
+            <dt className="text-neutral-500">{t('mode.title')}</dt>
+            <dd className="text-right font-semibold">{t('mode.delivery')}</dd>
+          </>
+        )}
+        {order.mode === 'delivery' && order.address && (
+          <>
+            <dt className="text-neutral-500">{t('delivery.address')}</dt>
+            <dd className="text-right font-semibold">{order.address}</dd>
+          </>
+        )}
       </dl>
 
       <p className="mt-4 text-[0.75em] font-bold uppercase tracking-widest text-neutral-500">{t('receipt.items')}</p>

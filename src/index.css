@@ -8,6 +8,12 @@
   --ink: 34 36 31;
   --mute: 112 104 88;
   --line: 214 190 156;
+  --brand: 53 93 69;
+  --brand-dark: 39 74 54;
+  --copper: 185 126 66;
+  --copper-dark: 156 102 48;
+  --font-sans: Manrope, system-ui, sans-serif;
+  --font-display: Montserrat, Manrope, sans-serif;
 }
 .dark {
   --bg: 23 27 23;
@@ -165,3 +171,15 @@
   .cart-float { width: calc(100vw - 32px); }
 }
 
+
+/* Меню-книжка: перелистывание страниц */
+@keyframes flip-next {
+  from { opacity: 0; transform: rotateY(-70deg) translateX(30px); transform-origin: left center; }
+  to { opacity: 1; transform: none; transform-origin: left center; }
+}
+@keyframes flip-prev {
+  from { opacity: 0; transform: rotateY(70deg) translateX(-30px); transform-origin: right center; }
+  to { opacity: 1; transform: none; transform-origin: right center; }
+}
+.book-flip-next { animation: flip-next 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.book-flip-prev { animation: flip-prev 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
