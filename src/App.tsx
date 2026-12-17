@@ -4,6 +4,7 @@ import Header from './components/Header';
 import Footer from './components/Footer';
 import Toast from './components/Toast';
 import Splash from './components/Splash';
+import InstallPrompt from './components/InstallPrompt';
 import MenuPage from './pages/MenuPage';
 import CartPage from './pages/CartPage';
 import ReceiptPage from './pages/ReceiptPage';
@@ -77,6 +78,7 @@ export default function App() {
           </Routes>
         </main>
         {!isAdminPage && <Footer />}
+        {!isAdminPage && <InstallPrompt />}
       </div>
       <Toast />
     </>
