@@ -8,14 +8,13 @@ import ProductImage from '../components/ProductImage';
 import { HomeHero, ViewSwitcher } from '../components/HomeHero';
 import type { Product } from '../data/menu';
 import { useI18n } from '../i18n/useI18n';
-import { useMenuStore } from '../store/menu';
+import { useMenuStore, useSections } from '../store/menu';
 import { useAppearance } from '../store/appearance';
 
 /** «/cards»: карточки разделов; нажали на раздел — видны его блюда. */
 export default function CardsPage() {
   const { t, tr, lang } = useI18n();
-  const categories = useMenuStore((s) => s.categories);
-  const products = useMenuStore((s) => s.products);
+  const sections = useSections();
   const refreshMenu = useMenuStore((s) => s.refresh);
   const cardStyle = useAppearance((s) => s.appearance.cardStyle);
   const [params, setParams] = useSearchParams();
@@ -26,9 +25,9 @@ export default function CardsPage() {
     void refreshMenu();
   }, [refreshMenu]);
 
-  const open = categories.find((c) => c.id === openId);
-  const items = open ? products.filter((p) => p.category === open.id) : [];
-  const visible = categories.filter((c) => products.some((p) => p.category === c.id));
+  const openSection = sections.find((x) => x.category.id === openId);
+  const open = openSection?.category;
+  const items = openSection?.items ?? [];
 
   return (
     <div className="px-4 pb-6 pt-4 sm:px-5">
@@ -60,8 +59,8 @@ export default function CardsPage() {
         <section className="mt-5">
           <h1 className="section-title mb-4 font-display text-2xl font-semibold uppercase tracking-wide text-brand dark:text-ink">{t('cards.title')}</h1>
           <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3">
-            {visible.map((c) => {
-              const count = products.filter((p) => p.category === c.id).length;
+            {sections.map(({ category: c, items: list }) => {
+              const count = list.length;
               return (
                 <button
                   key={c.id}
@@ -70,7 +69,7 @@ export default function CardsPage() {
                   aria-label={`${t('cats.open')}: ${tr(c.name)}`}
                   className="group relative aspect-[4/3] overflow-hidden rounded-3xl border-[1.5px] border-copper/60 bg-surface text-left"
                 >
-                  <ProductImage src={c.image ?? ''} alt={tr(c.name)} className="h-full w-full transition-transform duration-500 group-hover:scale-105" />
+                  <ProductImage src={c.image || list[0]?.image || ''} alt={tr(c.name)} className="h-full w-full transition-transform duration-500 group-hover:scale-105" />
                   <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-3 pt-10">
                     <span className="block font-display text-base font-bold leading-tight text-white">{tr(c.name)}</span>
                     <span className="text-xs font-semibold text-white/80">{t('cats.dishes', { n: count })}</span>

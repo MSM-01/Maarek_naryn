@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './db.js';
 import { logActivity } from './activity.js';
+import { noteTableStatus } from './shifts.js';
 import { priceLine, splitKey } from './variants.js';
 
 /**
@@ -306,6 +307,7 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
     try {
       const result = await prisma.diningTable.updateMany({ where: { number, active: true }, data: { hallStatus: parsed.data.status } });
       if (result.count === 0) return res.status(404).json({ error: 'Стол не найден.' });
+      void noteTableStatus(number, parsed.data.status);
       void logActivity(waiterOf(res).displayName, 'table.status', `Стол ${number}: ${TABLE_STATUS_RU[parsed.data.status]}`, number);
       res.json({ number, status: parsed.data.status });
     } catch (error) {
@@ -465,6 +467,11 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       });
 
       const order = await loadOrder(saved.id);
+      void noteTableStatus(table.number, 'BUSY');
+      if (existing?.tableNumber && existing.tableNumber !== table.number) {
+        const stillBusy = await prisma.order.count({ where: { tableNumber: existing.tableNumber, orderStatus: 'CREATED' } });
+        if (stillBusy === 0) void noteTableStatus(existing.tableNumber, 'FREE');
+      }
       void logActivity(
         waiter.displayName,
         saved.created ? 'order.created' : 'order.updated',

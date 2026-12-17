@@ -6,6 +6,7 @@ import AdminWaiters from '../components/AdminWaiters';
 import AdminVariants, { type VariantForm } from '../components/AdminVariants';
 import AdminAppearance from '../components/AdminAppearance';
 import AdminReports from '../components/AdminReports';
+import AdminPopular from '../components/AdminPopular';
 import ProductImage from '../components/ProductImage';
 import DishBadges from '../components/DishBadges';
 import { apiRequest, uploadBinary } from '../lib/api';
@@ -27,6 +28,7 @@ interface AdminCategory {
 
 interface AdminProduct {
   id: string;
+  externalId?: string | null;
   categoryId: string;
   category: { nameRu: string };
   nameRu: string;
@@ -779,6 +781,7 @@ export default function AdminPage() {
           {tab === 'reports' && <AdminReports />}
           {tab === 'view' && <AdminAppearance />}
           <div className={`space-y-8 ${tab === 'menu' ? '' : 'hidden'}`}>
+          <AdminPopular products={catalog.products} />
           <section className="rounded-3xl border border-line bg-surface p-4 sm:p-6">
             <div className="mb-5 flex items-center justify-between gap-3">
               <h2 className="font-display text-xl">Категории</h2>

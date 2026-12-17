@@ -13,6 +13,8 @@ import { registerWaiterRoutes } from './waiters.js';
 import { registerReservationRoutes } from './reservations.js';
 import { registerExtraRoutes } from './extras.js';
 import { registerReviewRoutes } from './reviews.js';
+import { registerShiftRoutes } from './shifts.js';
+import { registerPopularRoutes } from './popular.js';
 import { variantSchema, parseVariants } from './variants.js';
 import { Prisma } from '@prisma/client';
 import { translateMenuText, TranslationRateLimitError, TranslationUnavailableError } from './integrations/translate.js';
@@ -501,6 +503,8 @@ registerWaiterRoutes(app, requireAdmin);
 registerReservationRoutes(app, requireAdmin);
 registerExtraRoutes(app, requireAdmin);
 registerReviewRoutes(app, requireAdmin);
+registerShiftRoutes(app, requireAdmin);
+registerPopularRoutes(app, requireAdmin);
 
 app.listen(Number(process.env.PORT ?? 4000), () => {
   console.log(`QR menu API listening on port ${process.env.PORT ?? 4000}`);

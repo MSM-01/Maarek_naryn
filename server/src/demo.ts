@@ -12,6 +12,7 @@ export async function resetDemoData(): Promise<void> {
     prisma.reservation.deleteMany({}),
     prisma.activityLog.deleteMany({}),
     prisma.review.deleteMany({}),
+    prisma.shift.deleteMany({}),
     prisma.setting.deleteMany({}),
     prisma.diningTable.updateMany({ data: { hallStatus: 'FREE' } }),
     prisma.product.deleteMany({ where: { externalId: { startsWith: 'dish-' } } }),

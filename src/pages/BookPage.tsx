@@ -7,7 +7,7 @@ import Logo from '../components/Logo';
 import { HomeHero, ViewSwitcher } from '../components/HomeHero';
 import type { Category, Product } from '../data/menu';
 import { useI18n } from '../i18n/useI18n';
-import { useMenuStore } from '../store/menu';
+import { useMenuStore, useSections } from '../store/menu';
 import { RESTAURANT } from '../restaurant';
 
 /** Блюд на одной странице книжки. */
@@ -18,8 +18,7 @@ type Page = { kind: 'cover' } | { kind: 'dishes'; category: Category; items: Pro
 /** «/book»: меню-книжка — обложка и страницы с перелистыванием (кнопки, свайп, стрелки клавиатуры). */
 export default function BookPage() {
   const { t, tr, lang } = useI18n();
-  const categories = useMenuStore((s) => s.categories);
-  const products = useMenuStore((s) => s.products);
+  const sections = useSections();
   const refreshMenu = useMenuStore((s) => s.refresh);
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -32,15 +31,14 @@ export default function BookPage() {
 
   const pages = useMemo<Page[]>(() => {
     const result: Page[] = [{ kind: 'cover' }];
-    for (const category of categories) {
-      const all = products.filter((p) => p.category === category.id);
+    for (const { category, items: all } of sections) {
       const parts = Math.ceil(all.length / PER_PAGE);
       for (let part = 0; part < parts; part += 1) {
         result.push({ kind: 'dishes', category, items: all.slice(part * PER_PAGE, (part + 1) * PER_PAGE), part: part + 1, parts });
       }
     }
     return result;
-  }, [categories, products]);
+  }, [sections]);
 
   const last = pages.length - 1;
   const go = useCallback(

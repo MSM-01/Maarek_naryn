@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Check, DoorOpen, ImagePlus, LogOut, MessageCircle, Pencil, Phone, Plus, RotateCcw, Trash2, UserX, Users, X } from 'lucide-react';
+import { Check, DoorOpen, Flag, ImagePlus, LogOut, MessageCircle, Pencil, Phone, Plus, RotateCcw, Trash2, UserX, Users, X } from 'lucide-react';
 import { RESTAURANT } from '../restaurant';
 import { apiRequest, uploadBinary } from '../lib/api';
 import { compressImage } from '../lib/image';
@@ -18,6 +18,12 @@ interface Reservation {
   durationMin?: number;
 }
 
+interface ShiftData {
+  shift: { id: string; startedAt: string; visits: number };
+  tables: Record<string, { count: number; visits: { label: string; start: string; end: string | null }[] }>;
+  history: { id: string; startedAt: string; endedAt: string; summary: { visits: number; tablesUsed: number; orders: number; revenue: number } | null }[];
+}
+
 type Status = 'NEW' | 'CONFIRMED' | 'ARRIVED' | 'CANCELLED' | 'NO_SHOW' | 'LEFT';
 type Lang = 'ru' | 'ky' | 'en' | 'zh';
 
@@ -34,7 +40,6 @@ interface HallTable {
   seatsMin: number | null;
   seatsMax: number | null;
   image: string;
-  zone: 'hall' | 'booth';
 }
 
 const HALL_LABEL = { FREE: 'Свободен', PREPARING: 'Готовится', BUSY: 'Занят', RESERVED: 'Забронирован' } as const;
@@ -161,12 +166,14 @@ export default function AdminBookings() {
   const [formBusy, setFormBusy] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [menuTable, setMenuTable] = useState<number | null>(null);
-  const [tableForm, setTableForm] = useState({ name: '', seatsMin: '', seatsMax: '', image: '', zone: 'hall' as 'hall' | 'booth' });
+  const [shift, setShift] = useState<ShiftData | null>(null);
+  const [tableForm, setTableForm] = useState({ name: '', seatsMin: '', seatsMax: '', image: '' });
   const [photoBusy, setPhotoBusy] = useState(false);
   const photoInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     try {
+      apiRequest<ShiftData>('/admin/shift').then(setShift).catch(() => undefined);
       const [r, h] = await Promise.all([
         apiRequest<{ reservations: Reservation[] }>(`/admin/reservations${showPast ? '?past=1' : ''}`),
         apiRequest<{ tables: HallTable[] }>('/admin/tables'),
@@ -269,7 +276,7 @@ export default function AdminBookings() {
     void act(async () => {
       await apiRequest(`/admin/tables/${editing}`, {
         method: 'PUT',
-        body: JSON.stringify({ name: tableForm.name, seatsMin: min, seatsMax: max, imageUrl: tableForm.image || null, zone: tableForm.zone }),
+        body: JSON.stringify({ name: tableForm.name, seatsMin: min, seatsMax: max, imageUrl: tableForm.image || null }),
       });
       setEditing(null);
     });
@@ -288,15 +295,24 @@ export default function AdminBookings() {
     act(async () => {
       await apiRequest(`/admin/tables/${t.number}`, {
         method: 'PUT',
-        body: JSON.stringify({ name: t.name, seatsMin: t.seatsMin, seatsMax: t.seatsMax, imageUrl: t.image || null, zone: t.zone, active: !t.active }),
+        body: JSON.stringify({ name: t.name, seatsMin: t.seatsMin, seatsMax: t.seatsMax, imageUrl: t.image || null, active: !t.active }),
       });
     });
 
   const openSettings = (t: HallTable) => {
     setMenuTable(null);
     setEditing(t.number);
-    setTableForm({ name: t.name, seatsMin: t.seatsMin?.toString() ?? '', seatsMax: t.seatsMax?.toString() ?? '', image: t.image, zone: t.zone ?? 'hall' });
+    setTableForm({ name: t.name, seatsMin: t.seatsMin?.toString() ?? '', seatsMax: t.seatsMax?.toString() ?? '', image: t.image});
     window.setTimeout(() => document.getElementById('table-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  };
+
+  const endShift = () => {
+    if (!window.confirm('Закончить смену? Все столы станут свободными, счётчики посадок (1.1, 1.2…) обнулятся. Итоги смены сохранятся в истории.')) return;
+    void act(async () => {
+      const r = await apiRequest<{ summary: { visits: number; orders: number; revenue: number } }>('/admin/shift/end', { method: 'POST' });
+      setMenuTable(null);
+      setError(`Смена окончена: посадок ${r.summary.visits}, заказов ${r.summary.orders}, выручка ${r.summary.revenue.toLocaleString('ru-RU')} с.`);
+    });
   };
 
   const addTable = () => void act(() => apiRequest('/admin/tables', { method: 'POST', body: JSON.stringify({}) }));
@@ -601,6 +617,42 @@ export default function AdminBookings() {
 
       <section className="rounded-3xl border border-line bg-surface p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl">Смена</h2>
+            {shift && (
+              <p className="mt-1 text-sm text-mute">
+                Началась {new Date(shift.shift.startedAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bishkek' })} · посадок: <b>{shift.shift.visits}</b>
+              </p>
+            )}
+          </div>
+          <button type="button" className="btn-primary !min-h-11 !rounded-xl !px-4 text-sm" onClick={endShift}>
+            <Flag size={17} /> Смена окончена
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-mute">
+          Каждый раз, когда стол становится «Занят», засчитывается посадка: стол 1.1, 1.2, 1.3 — первая, вторая и третья за смену. Нажмите на стол в «Зале», чтобы увидеть время посадок.
+        </p>
+        {shift && shift.history.length > 0 && (
+          <div className="mt-4 border-t border-line pt-3">
+            <p className="mb-2 text-sm font-bold">Прошлые смены</p>
+            <ul className="space-y-1.5 text-sm">
+              {shift.history.map((h) => (
+                <li key={h.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-bg px-3 py-2">
+                  <span className="font-semibold">
+                    {new Date(h.startedAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bishkek' })} – {timeOf(h.endedAt)}
+                  </span>
+                  <span className="tabular-nums text-mute">
+                    посадок {h.summary?.visits ?? 0} · заказов {h.summary?.orders ?? 0} · {(h.summary?.revenue ?? 0).toLocaleString('ru-RU')} с
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-3xl border border-line bg-surface p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-xl">Зал · {activeTables.length} столов</h2>
           <button type="button" className="btn-secondary !min-h-10 !rounded-xl !px-3 text-sm" onClick={addTable}>
             <Plus size={16} /> Добавить стол
@@ -624,8 +676,10 @@ export default function AdminBookings() {
                   {t.image && <img src={t.image} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />}
                   <span className="relative text-xl font-extrabold leading-none">{t.name || t.number}</span>
                   <span className="relative mt-1 text-xs font-bold">{t.active ? HALL_LABEL[st] : 'Выключен'}</span>
-                  {t.zone === 'booth' && <span className="relative mt-0.5 rounded-full bg-ink/70 px-2 text-[10px] font-bold text-bg">кабинка</span>}
                   {reservedNow.has(t.number) && <span className="relative mt-0.5 rounded-full bg-ink/80 px-2 text-[10px] font-bold text-bg">бронь сейчас</span>}
+                  {(shift?.tables[t.number]?.count ?? 0) > 0 && (
+                    <span className="relative mt-0.5 rounded-full bg-bg/80 px-2 text-[10px] font-bold text-ink">сидели: {shift?.tables[t.number]?.count}</span>
+                  )}
                   {(t.seatsMin || t.seatsMax) && (
                     <span className="relative text-[10px] font-semibold opacity-70">
                       {t.seatsMin ?? t.seatsMax}
@@ -662,7 +716,7 @@ export default function AdminBookings() {
                 ))}
               </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-5">
+            <div className="grid gap-3 sm:grid-cols-4">
               <label className="admin-label sm:col-span-2">
                 Название
                 <input value={tableForm.name} maxLength={60} onChange={(e) => setTableForm({ ...tableForm, name: e.target.value })} className="admin-input" />
@@ -674,13 +728,6 @@ export default function AdminBookings() {
               <label className="admin-label">
                 Мест до
                 <input type="number" min="1" value={tableForm.seatsMax} onChange={(e) => setTableForm({ ...tableForm, seatsMax: e.target.value })} className="admin-input" />
-              </label>
-              <label className="admin-label">
-                Зона
-                <select value={tableForm.zone} onChange={(e) => setTableForm({ ...tableForm, zone: e.target.value as 'hall' | 'booth' })} className="admin-input">
-                  <option value="hall">Зал</option>
-                  <option value="booth">Кабинка</option>
-                </select>
               </label>
             </div>
             <div>
@@ -751,6 +798,18 @@ export default function AdminBookings() {
                   </button>
                 ))}
               </div>
+              {(shift?.tables[t.number]?.visits.length ?? 0) > 0 && (
+                <div className="mt-4 rounded-2xl bg-surface p-3 text-sm">
+                  <p className="font-bold">Посадки за смену: {shift?.tables[t.number]?.count}</p>
+                  <ul className="mt-1 space-y-0.5">
+                    {shift?.tables[t.number]?.visits.map((v) => (
+                      <li key={v.label}>
+                        <span className="font-extrabold tabular-nums">{v.label}</span> · {timeOf(v.start)}–{v.end ? timeOf(v.end) : 'сейчас'}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {booked.length > 0 && (
                 <div className="mt-4 rounded-2xl bg-surface p-3 text-sm">
                   <p className="font-bold">Брони этого стола</p>

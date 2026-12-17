@@ -8,7 +8,7 @@ import CartBar from '../components/CartBar';
 import type { Product } from '../data/menu';
 import { useI18n } from '../i18n/useI18n';
 import { scrollToId } from '../lib/scroll';
-import { useMenuStore } from '../store/menu';
+import { useMenuStore, useSections } from '../store/menu';
 import { HomeHero } from '../components/HomeHero';
 
 /** Высота липких шапки (64px) и ленты категорий (~62px). */
@@ -16,7 +16,8 @@ const STICKY_OFFSET = 132;
 
 export default function MenuPage() {
   const { t, tr, lang } = useI18n();
-  const categories = useMenuStore((s) => s.categories);
+  const sections = useSections();
+  const categories = sections.map((section) => section.category);
   const products = useMenuStore((s) => s.products);
   const menuError = useMenuStore((s) => s.error);
   const refreshMenu = useMenuStore((s) => s.refresh);
@@ -124,7 +125,7 @@ export default function MenuPage() {
         </label>
       </div>
 
-      {!searching && <CategoryTabs categories={categories.filter((c) => products.some((p) => p.category === c.id))} active={active} onSelect={selectCategory} />}
+      {!searching && <CategoryTabs categories={categories} active={active} onSelect={selectCategory} />}
 
       <div className="px-4 pb-4 sm:px-5">
         {searching ? (
@@ -142,9 +143,7 @@ export default function MenuPage() {
             </div>
           )
         ) : (
-          categories.map((c) => {
-            const items = products.filter((p) => p.category === c.id);
-            if (items.length === 0) return null;
+          sections.map(({ category: c, items }) => {
             return (
               <section key={c.id} id={`cat-${c.id}`} className="pt-7">
                 <h2 className="section-title mb-4 flex-col !gap-0 font-display">

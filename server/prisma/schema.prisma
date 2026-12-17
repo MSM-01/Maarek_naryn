@@ -267,3 +267,27 @@ model Review {
   @@index([waiterId])
   @@index([createdAt])
 }
+
+/// Смена: от начала работы до кнопки «Смена окончена». Счётчики посадок по столам считаются внутри смены.
+model Shift {
+  id        String       @id @default(cuid())
+  startedAt DateTime     @default(now())
+  endedAt   DateTime?
+  summary   Json?
+  visits    TableVisit[]
+
+  @@index([endedAt])
+}
+
+/// Посадка за стол: стол стал «Занят» — началась, освободился — закончилась. seq — номер посадки за этим столом в смене (1, 2, 3…).
+model TableVisit {
+  id          String    @id @default(cuid())
+  shiftId     String
+  shift       Shift     @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  tableNumber Int
+  seq         Int
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+
+  @@index([shiftId, tableNumber])
+}

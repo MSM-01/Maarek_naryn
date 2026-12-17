@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from './db.js';
 import { BOOKING } from './restaurant.js';
 import { logActivity } from './activity.js';
+import { noteTableStatus } from './shifts.js';
 import { priceLine, splitKey } from './variants.js';
 
 /**
@@ -200,6 +201,7 @@ export function registerReservationRoutes(app: Express, requireAdmin: RequestHan
     try {
       const result = await prisma.diningTable.updateMany({ where: { number }, data: { hallStatus: parsed.data.status } });
       if (result.count === 0) return res.status(404).json({ error: 'Стол не найден.' });
+      void noteTableStatus(number, parsed.data.status);
       void logActivity('Администратор', 'table.status', `Стол ${number}: ${{ FREE: 'свободен', PREPARING: 'готовится', BUSY: 'занят', RESERVED: 'забронирован' }[parsed.data.status]}`, number);
       res.json({ number, status: parsed.data.status });
     } catch (error) {
