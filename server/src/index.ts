@@ -77,7 +77,9 @@ const adminCookie = 'qrmenu_admin';
 const sessionDays = Math.min(30, Math.max(1, Number(process.env.ADMIN_SESSION_DAYS ?? 7)));
 const loginLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  limit: 10,
+  // Официанты тоже сначала проходят через этот вход, поэтому лимит выше, а удачные входы не считаются.
+  limit: 30,
+  skipSuccessfulRequests: true,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: 'Слишком много попыток входа. Попробуйте позже.' },

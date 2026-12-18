@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ImagePlus, Languages, LogOut, Plus, RotateCcw, Save, Search, Trash2, X } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AdminBookings from '../components/AdminBookings';
 import AdminWaiters from '../components/AdminWaiters';
 import AdminVariants, { type VariantForm } from '../components/AdminVariants';
@@ -238,6 +238,7 @@ export default function AdminPage() {
   const [categoryImageUploading, setCategoryImageUploading] = useState(false);
   const [categoryImageError, setCategoryImageError] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const rawTab = searchParams.get('tab');
   type Tab = 'menu' | 'bookings' | 'waiters' | 'reports' | 'view';
   const tab: Tab = rawTab === 'bookings' || rawTab === 'waiters' || rawTab === 'reports' || rawTab === 'view' ? rawTab : 'menu';
@@ -328,10 +329,17 @@ export default function AdminPage() {
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     await runAction(async () => {
-      const session = await apiRequest<{ username: string }>('/admin/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      });
+      const body = JSON.stringify({ username: username.trim(), password });
+      let session: { username: string };
+      try {
+        session = await apiRequest<{ username: string }>('/admin/login', { method: 'POST', body });
+      } catch (adminError) {
+        if (!(adminError instanceof Error) || adminError.message !== 'Неверный логин или пароль.') throw adminError;
+        // Не администратор — пробуем войти как официант.
+        await apiRequest('/waiter/login', { method: 'POST', body });
+        navigate('/staff', { replace: true });
+        return;
+      }
       setUsername(session.username);
       apiRequest<{ demo: boolean }>('/admin/demo').then((d) => setDemo(d.demo)).catch(() => undefined);
       setPassword('');

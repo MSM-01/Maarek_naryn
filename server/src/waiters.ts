@@ -235,7 +235,8 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
 
   const waiterLoginLimiter = rateLimit({
     windowMs: 15 * 60_000,
-    limit: 20,
+    limit: 30,
+    skipSuccessfulRequests: true,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     message: { error: 'Слишком много попыток входа. Попробуйте позже.' },
