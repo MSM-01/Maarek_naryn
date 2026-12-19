@@ -13,6 +13,7 @@ import { apiRequest, uploadBinary } from '../lib/api';
 import { compressImage } from '../lib/image';
 import { useI18n } from '../i18n/useI18n';
 import { useMenuStore } from '../store/menu';
+import StockControl, { stockLabel } from '../components/StockControl';
 import { RESTAURANT } from '../restaurant';
 
 interface AdminCategory {
@@ -42,6 +43,7 @@ interface AdminProduct {
   priceKgs: number;
   imageUrl: string | null;
   available: boolean;
+  stock?: number | null;
   active: boolean;
   vegetarian: boolean;
   spicy: boolean;
@@ -1077,8 +1079,18 @@ export default function AdminPage() {
                           : `${product.priceKgs.toLocaleString('ru-RU')} с`}
                       </p>
                       <p className="mt-1 text-xs font-bold text-brand">
-                        {!product.active ? 'Скрыто' : product.available ? 'Доступно' : 'Временно нет в наличии'}
+                        {!product.active ? 'Скрыто' : stockLabel({ available: product.available, stock: product.stock ?? null })}
                       </p>
+                      <div className="mt-2">
+                        <StockControl
+                          productId={product.id}
+                          scope="admin"
+                          available={product.available}
+                          stock={product.stock ?? null}
+                          onChange={() => void loadCatalog()}
+                          onError={(message) => setError(message)}
+                        />
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" disabled={busy || position === 0} onClick={() => void moveProduct(product, -1)} className="icon-btn !h-10 !w-10 disabled:opacity-30" aria-label={`Поднять ${product.nameRu}`}>
@@ -1086,9 +1098,6 @@ export default function AdminPage() {
                       </button>
                       <button type="button" disabled={busy || position === group.length - 1} onClick={() => void moveProduct(product, 1)} className="icon-btn !h-10 !w-10 disabled:opacity-30" aria-label={`Опустить ${product.nameRu}`}>
                         <ArrowDown size={17} />
-                      </button>
-                      <button type="button" disabled={busy} onClick={() => void updateProduct(product, { available: !product.available }, product.available ? 'Блюдо отмечено как временно недоступное.' : 'Блюдо снова доступно.')} className="btn-secondary min-h-10">
-                        {product.available ? 'Нет в наличии' : 'Снова доступно'}
                       </button>
                       <button type="button" disabled={busy} onClick={() => void updateProduct(product, { popular: !product.popular }, product.popular ? 'Значок «Хит продаж» снят.' : 'Блюдо отмечено как хит продаж.')} className="btn-secondary min-h-10">
                         {product.popular ? '🔥 Снять хит' : '🔥 Хит'}

@@ -81,6 +81,22 @@ export interface CartSummary {
   total: number;
 }
 
+/** Сколько порций блюда (всех размеров) лежит в корзине. */
+export function cartCountFor(lines: Record<string, number>, productId: string): number {
+  let sum = 0;
+  for (const [key, qty] of Object.entries(lines)) if (splitCartKey(key).id === productId) sum += qty;
+  return sum;
+}
+
+/** Сколько ещё порций этой позиции можно положить: остаток блюда общий на все его размеры. */
+function roomFor(lines: Record<string, number>, key: string): number {
+  const { id } = splitCartKey(key);
+  const product = useMenuStore.getState().products.find((p) => p.id === id);
+  if (product?.stock == null) return MAX_QTY;
+  const others = cartCountFor(lines, id) - (lines[key] ?? 0);
+  return Math.max(0, Math.min(MAX_QTY, product.stock - others));
+}
+
 export const cartKey = (productId: string, variantId?: string | null) => (variantId ? `${productId}~${variantId}` : productId);
 
 export function splitCartKey(key: string): { id: string; variantId: string | null } {
@@ -149,15 +165,20 @@ export const useCart = create<CartState>()(
       comment: '',
 
       add: (key, qty = 1) =>
-        set((s) => ({
-          lines: { ...s.lines, [key]: Math.min(MAX_QTY, (s.lines[key] ?? 0) + qty) },
-        })),
+        set((s) => {
+          const next = Math.min(roomFor(s.lines, key), (s.lines[key] ?? 0) + qty);
+          return next <= 0 ? s : { lines: { ...s.lines, [key]: next } };
+        }),
 
       setQty: (key, qty) =>
         set((s) => {
           const next = { ...s.lines };
           if (qty <= 0) delete next[key];
-          else next[key] = Math.min(MAX_QTY, qty);
+          else {
+            const room = roomFor(s.lines, key);
+            if (room <= 0) delete next[key];
+            else next[key] = Math.min(room, qty);
+          }
           return { lines: next };
         }),
 

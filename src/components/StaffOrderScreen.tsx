@@ -64,6 +64,16 @@ export default function StaffOrderScreen({ table: initialTable, tables, editing,
     };
   };
 
+  // Сколько порций блюда уже стоит в редактируемом заказе: они уже вычтены из остатка и доступны этому заказу.
+  const ownQty = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of editing?.items ?? []) {
+      const id = splitCartKey(item.productKey).id;
+      map.set(id, (map.get(id) ?? 0) + item.qty);
+    }
+    return map;
+  }, [editing]);
+
   const lines = Object.entries(qty)
     .filter(([, n]) => n > 0)
     .map(([id, n]) => ({ id, n, ...resolve(id) }));
@@ -179,7 +189,7 @@ export default function StaffOrderScreen({ table: initialTable, tables, editing,
         <ul className="space-y-2 px-4 py-3">
           {shown.length === 0 && <li className="py-6 text-center text-mute">Ничего не найдено.</li>}
           {shown.map((p) => (
-            <DishRows key={p.id} product={p} qty={qty} change={change} />
+            <DishRows key={p.id} product={p} qty={qty} change={change} own={ownQty.get(p.id) ?? 0} />
           ))}
         </ul>
       </div>
@@ -238,8 +248,12 @@ function Stepper({ value, onMinus, onPlus, disabled, small }: { value: number; o
 }
 
 /** Блюдо в списке выбора: одна строка, а у блюда с размерами — по строке на каждый размер. */
-function DishRows({ product: p, qty, change }: { product: Product; qty: Record<string, number>; change: (key: string, delta: number) => void }) {
-  const off = p.available === false;
+function DishRows({ product: p, qty, change, own }: { product: Product; qty: Record<string, number>; change: (key: string, delta: number) => void; own: number }) {
+  const off = p.available === false && p.stock == null;
+  // Остаток общий на все размеры блюда: больше, чем осталось (с учётом уже принятого в этом заказе), добавить нельзя.
+  const limit = p.stock != null ? p.stock + own : null;
+  const used = Object.entries(qty).reduce((sum, [k, n]) => (splitCartKey(k).id === p.id ? sum + n : sum), 0);
+  const full = limit != null && used >= limit;
   const rows = p.variants?.length
     ? p.variants.map((v) => ({ key: `${p.id}~${v.id}`, title: `${p.name.ru} · ${v.name.ru}`, price: v.price }))
     : [{ key: p.id, title: p.name.ru, price: p.price }];
@@ -251,9 +265,10 @@ function DishRows({ product: p, qty, change }: { product: Product; qty: Record<s
             <p className="font-bold leading-snug">{row.title}</p>
             <p className="text-sm font-extrabold text-copper-dark dark:text-copper">
               {fmt(row.price)} с{off && <span className="ml-2 text-xs font-bold text-brand">нет в наличии</span>}
+              {!off && limit != null && <span className="ml-2 text-xs font-bold text-amber-700 dark:text-amber-300">осталось {Math.max(0, limit - used)}</span>}
             </p>
           </div>
-          <Stepper value={qty[row.key] ?? 0} disabled={off} onMinus={() => change(row.key, -1)} onPlus={() => change(row.key, 1)} />
+          <Stepper value={qty[row.key] ?? 0} disabled={off || full} onMinus={() => change(row.key, -1)} onPlus={() => change(row.key, 1)} />
         </li>
       ))}
     </>

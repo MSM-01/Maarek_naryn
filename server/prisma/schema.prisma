@@ -87,6 +87,9 @@ model Product {
   priceKgs       Int
   imageUrl       String?
   available      Boolean   @default(true)
+  /// Остаток порций. null — без учёта (блюдо просто есть или его нет по флагу available).
+  /// Число — сколько осталось: при заказе уменьшается, на 0 блюдо автоматически «закончилось».
+  stock          Int?
   active         Boolean   @default(true)
   /// Значки блюда: вегетарианское, острое, хит продаж.
   vegetarian     Boolean   @default(false)

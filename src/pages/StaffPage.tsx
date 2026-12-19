@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, LogOut, Pencil, Trash2, Utensils, X } from 'lucide-react';
 import StaffOrderScreen, { type StaffOrder } from '../components/StaffOrderScreen';
+import StaffStock from '../components/StaffStock';
 import { apiRequest } from '../lib/api';
 import { tableLabel, tableSeats, setTableInfo } from '../lib/bookingRules';
 import { useMenuStore } from '../store/menu';
@@ -32,7 +33,7 @@ export default function StaffPage() {
   const refreshMenu = useMenuStore((s) => s.refresh);
   const [phase, setPhase] = useState<'loading' | 'login' | 'work'>('loading');
   const [name, setName] = useState('');
-  const [tab, setTab] = useState<'tables' | 'orders'>('tables');
+  const [tab, setTab] = useState<'tables' | 'orders' | 'stock'>('tables');
   const [tables, setTables] = useState<HallTable[]>([]);
   const [orders, setOrders] = useState<StaffOrder[]>([]);
   const [picked, setPicked] = useState<number | null>(null);
@@ -241,7 +242,7 @@ export default function StaffPage() {
       </header>
 
       <div role="tablist" className="sticky top-0 z-30 mt-3 flex border-b border-copper/40 bg-bg/95 backdrop-blur">
-        {(['tables', 'orders'] as const).map((id) => (
+        {(['tables', 'orders', 'stock'] as const).map((id) => (
           <button
             key={id}
             type="button"
@@ -250,7 +251,7 @@ export default function StaffPage() {
             onClick={() => setTab(id)}
             className={`flex-1 border-b-[3px] py-3 text-base font-extrabold transition ${tab === id ? 'border-brand text-brand dark:text-ink' : 'border-transparent text-mute'}`}
           >
-            {id === 'tables' ? 'Столы' : 'Заказы'}
+            {id === 'tables' ? 'Столы' : id === 'orders' ? 'Заказы' : 'Наличие'}
           </button>
         ))}
       </div>
@@ -298,6 +299,8 @@ export default function StaffPage() {
             ))}
           </div>
         </section>
+      ) : tab === 'stock' ? (
+        <StaffStock onError={setError} />
       ) : (
         <section className="space-y-3 px-4 pt-4">
           {orders.length === 0 && <p className="py-10 text-center text-mute">За последние сутки заказов нет.</p>}

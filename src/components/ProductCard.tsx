@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react';
 import ProductImage from './ProductImage';
 import DishBadges from './DishBadges';
 import QtyStepper from './QtyStepper';
-import { useCart } from '../store/cart';
+import { useCart, cartCountFor } from '../store/cart';
 import { useToast } from '../store/toast';
 import { useAppearance } from '../store/appearance';
 import { useI18n } from '../i18n/useI18n';
@@ -18,13 +18,14 @@ interface Props {
 
 /** Сколько порций блюда (всех размеров) лежит в корзине. */
 function useInCart(product: Product): number {
-  return useCart((s) => {
-    let sum = s.lines[product.id] ?? 0;
-    if (product.variants?.length) {
-      for (const v of product.variants) sum += s.lines[`${product.id}~${v.id}`] ?? 0;
-    }
-    return sum;
-  });
+  return useCart((s) => cartCountFor(s.lines, product.id));
+}
+
+/** «Осталось: N» — показываем, когда администратор ведёт учёт порций этого блюда. */
+function StockNote({ product, className = '' }: { product: Product; className?: string }) {
+  const { t } = useI18n();
+  if (product.stock == null || product.stock <= 0 || product.available === false) return null;
+  return <p className={`text-xs font-extrabold text-amber-700 dark:text-amber-300 ${className}`}>{t('product.left', { n: product.stock })}</p>;
 }
 
 /** Цена: у блюда с размерами — «от …». */
@@ -50,6 +51,10 @@ function AddControl({ product, onOpen, size }: { product: Product; onOpen: (p: P
     // У блюда с размерами сначала выбираем размер.
     if (hasVariants) {
       onOpen(product);
+      return;
+    }
+    if (product.stock != null && qty >= product.stock) {
+      showToast(t('product.onlyLeft', { n: product.stock }), 'warning');
       return;
     }
     add(product.id, 1);
@@ -81,7 +86,7 @@ function AddControl({ product, onOpen, size }: { product: Product; onOpen: (p: P
       </button>
     );
   }
-  return <QtyStepper size="sm" value={qty} onChange={(v) => setQty(product.id, v)} />;
+  return <QtyStepper size="sm" value={qty} max={product.stock ?? undefined} onChange={(v) => setQty(product.id, v)} />;
 }
 
 /** Карточка блюда: сетка, список, крупные фото, компактный вид или меню без фото. */
@@ -104,6 +109,7 @@ export default function ProductCard({ product, onOpen, layout }: Props) {
             <DishBadges vegetarian={product.vegetarian} spicy={product.spicy} popular={product.popular} />
           </h3>
           {description && <p className="mt-0.5 line-clamp-2 text-sm text-mute">{description}</p>}
+          <StockNote product={product} className="mt-0.5" />
         </button>
         <p className={`shrink-0 pt-0.5 text-[15px] ${priceClass}`}>{price}</p>
         <div className="shrink-0">
@@ -129,6 +135,7 @@ export default function ProductCard({ product, onOpen, layout }: Props) {
           <h3 className={`line-clamp-2 font-extrabold leading-snug text-ink ${style === 'list' ? 'text-[16px]' : 'text-[15px]'}`}>{name}</h3>
           {style === 'list' && description && <p className="mt-0.5 line-clamp-2 text-sm text-mute">{description}</p>}
           <p className={`mt-0.5 text-[15px] ${priceClass}`}>{price}</p>
+          <StockNote product={product} />
         </button>
         <div className="shrink-0">
           <AddControl product={product} onOpen={onOpen} size="sm" />
@@ -159,6 +166,7 @@ export default function ProductCard({ product, onOpen, layout }: Props) {
       <button type="button" onClick={open} className="mt-2.5 block w-full text-left">
         <h3 className="line-clamp-2 text-[16px] font-extrabold leading-snug text-ink">{name}</h3>
         <p className={`mt-0.5 text-[15px] ${priceClass}`}>{price}</p>
+        <StockNote product={product} />
       </button>
     </article>
   );

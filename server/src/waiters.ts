@@ -7,6 +7,7 @@ import { prisma } from './db.js';
 import { logActivity } from './activity.js';
 import { noteTableStatus } from './shifts.js';
 import { priceLine, splitKey } from './variants.js';
+import { StockError, applyStockDeltas, stockBodySchema, stockData } from './stock.js';
 
 /**
  * Аккаунты официантов, зал (столы), заказы официанта.
@@ -317,6 +318,26 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
     }
   });
 
+  /* ───────── Официант: наличие блюд ───────── */
+
+  app.patch('/api/waiter/products/:id/stock', requireWaiter, async (req, res) => {
+    const id = routeParam(req, 'id');
+    const parsed = stockBodySchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Укажите «есть», «нет» или остаток числом.' });
+    try {
+      // В меню у блюда id — внешний (externalId), поэтому ищем и по нему.
+      const found = await prisma.product.findFirst({ where: { OR: [{ id }, { externalId: id }] }, select: { id: true } });
+      if (!found) return res.status(404).json({ error: 'Блюдо не найдено.' });
+      const product = await prisma.product.update({ where: { id: found.id }, data: stockData(parsed.data), select: { nameRu: true, available: true, stock: true } });
+      const label = parsed.data.mode === 'count' ? `осталось ${parsed.data.count}` : parsed.data.mode === 'in' ? 'есть в наличии' : 'нет в наличии';
+      void logActivity(waiterOf(res).displayName, 'product.stock', `Блюдо «${product.nameRu}»: ${label}`, null);
+      res.json({ id, available: product.available, stock: product.stock });
+    } catch (error) {
+      console.error('waiter.product.stock', error);
+      res.status(404).json({ error: 'Блюдо не найдено.' });
+    }
+  });
+
   /* ───────── Официант: заказы ───────── */
 
   app.get('/api/waiter/orders', requireWaiter, async (req, res) => {
@@ -421,7 +442,21 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       }));
       const total = lines.reduce((sum, line) => sum + line.lineTotalKgs, 0);
 
+      // Сколько порций каждого блюда в заказе (все размеры вместе) — для учёта остатков.
+      const newQty = new Map<string, number>();
+      for (const line of lines) newQty.set(line.productId, (newQty.get(line.productId) ?? 0) + line.quantity);
+      const names = new Map(products.map((p) => [p.id, p.nameRu]));
+
       const saved = await prisma.$transaction(async (tx) => {
+        // Остаток меняется на разницу: новый заказ списывает всё, правка — только добавленное (убранное возвращается).
+        const deltas = new Map<string, number>();
+        for (const [id, qty] of newQty) deltas.set(id, -qty);
+        if (existing) {
+          for (const item of await tx.orderItem.findMany({ where: { orderId: existing.id }, select: { productId: true, quantity: true } })) {
+            deltas.set(item.productId, (deltas.get(item.productId) ?? 0) + item.quantity);
+          }
+        }
+        await applyStockDeltas(tx, deltas, names);
         if (existing) {
           const served = new Set(
             (await tx.orderItem.findMany({ where: { orderId: existing.id, served: true }, select: { productId: true, variantKey: true } })).map(
@@ -481,6 +516,7 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       );
       res.status(saved.created ? 201 : 200).json(serializeOrder(order!));
     } catch (error) {
+      if (error instanceof StockError) return res.status(409).json({ error: error.message });
       console.error('waiter.orders.save', error);
       res.status(500).json({ error: 'Не удалось сохранить заказ.' });
     }
@@ -494,6 +530,19 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       const order = await prisma.order.findFirst({ where: { id, waiterId: waiterOf(res).id } });
       if (!order) return res.status(404).json({ error: 'Заказ не найден.' });
       await prisma.$transaction(async (tx) => {
+        // Отмена принятого заказа возвращает порции в остаток; возврат отменённого в работу — снова списывает.
+        const cancelling = order.orderStatus === 'CREATED' && parsed.data.status === 'CANCELLED';
+        const reopening = order.orderStatus === 'CANCELLED' && parsed.data.status === 'CREATED';
+        if (cancelling || reopening) {
+          const items = await tx.orderItem.findMany({ where: { orderId: id }, select: { productId: true, quantity: true, nameRu: true } });
+          const deltas = new Map<string, number>();
+          const names = new Map<string, string>();
+          for (const item of items) {
+            deltas.set(item.productId, (deltas.get(item.productId) ?? 0) + (cancelling ? item.quantity : -item.quantity));
+            names.set(item.productId, item.nameRu);
+          }
+          await applyStockDeltas(tx, deltas, names);
+        }
         await tx.order.update({ where: { id }, data: { orderStatus: parsed.data.status } });
         if (parsed.data.status === 'COMPLETED') await tx.orderItem.updateMany({ where: { orderId: id }, data: { served: true } });
       });
@@ -502,6 +551,7 @@ export function registerWaiterRoutes(app: Express, requireAdmin: RequestHandler)
       void logActivity(waiterOf(res).displayName, `order.${parsed.data.status.toLowerCase()}`, `Заказ ${updated.publicNumber} ${label}`, updated.tableNumber);
       res.json(serializeOrder(updated));
     } catch (error) {
+      if (error instanceof StockError) return res.status(409).json({ error: error.message });
       console.error('waiter.orders.status', error);
       res.status(500).json({ error: 'Не удалось изменить заказ.' });
     }

@@ -34,6 +34,8 @@ export interface Product {
   price: number;
   image: string;
   available?: boolean;
+  /** Сколько порций осталось. null/нет поля — без учёта. */
+  stock?: number | null;
   /** Значки: вегетарианское / острое / хит продаж. */
   vegetarian?: boolean;
   spicy?: boolean;

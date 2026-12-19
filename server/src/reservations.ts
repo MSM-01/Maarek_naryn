@@ -291,6 +291,16 @@ export function registerReservationRoutes(app: Express, requireAdmin: RequestHan
         }
         const unavailable = keys.map((key) => byKey.get(key)!).find((p) => !p.available);
         if (unavailable) return res.status(409).json({ error: `Блюда «${unavailable.nameRu}» сейчас нет в наличии.` });
+        // Предзаказ остаток не списывает (блюдо готовят позже), но больше, чем осталось, заказать нельзя.
+        const perProduct = new Map<string, number>();
+        for (const [key, qty] of wanted) {
+          const p = byKey.get(splitKey(key).productKey)!;
+          perProduct.set(p.id, (perProduct.get(p.id) ?? 0) + qty);
+        }
+        for (const [pid, qty] of perProduct) {
+          const p = products.find((x) => x.id === pid)!;
+          if (p.stock != null && qty > p.stock) return res.status(409).json({ error: `Блюда «${p.nameRu}» осталось только ${p.stock}.` });
+        }
         for (const [key, qty] of wanted) {
           const { productKey, variantId } = splitKey(key);
           const p = byKey.get(productKey)!;

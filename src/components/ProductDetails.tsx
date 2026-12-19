@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import ProductImage from './ProductImage';
 import DishBadges from './DishBadges';
 import QtyStepper from './QtyStepper';
-import { cartKey, lineName, useCart } from '../store/cart';
+import { cartCountFor, cartKey, lineName, useCart } from '../store/cart';
 import { useToast } from '../store/toast';
 import { useI18n } from '../i18n/useI18n';
 import type { Product } from '../data/menu';
@@ -23,6 +23,9 @@ export default function ProductDetails({ product, onClose }: Props) {
   const unitPrice = variant ? variant.price : product.price;
   const key = cartKey(product.id, variantId);
   const inCart = useCart((s) => s.lines[key] ?? 0);
+  const inCartTotal = useCart((s) => cartCountFor(s.lines, product.id));
+  // Сколько ещё можно добавить: остаток блюда общий на все размеры и уже лежащее в корзине.
+  const room = product.stock != null ? Math.max(0, product.stock - inCartTotal) : 99;
   const add = useCart((s) => s.add);
   const showToast = useToast((s) => s.show);
   const name = tr(product.name);
@@ -47,7 +50,11 @@ export default function ProductDetails({ product, onClose }: Props) {
       showToast(t('variant.needed'), 'warning');
       return;
     }
-    add(key, qty);
+    if (room <= 0) {
+      showToast(t('product.onlyLeft', { n: product.stock ?? 0 }), 'warning');
+      return;
+    }
+    add(key, Math.min(qty, room));
     showToast(t('product.added', { name: tr(lineName(product, variant)) }));
     onClose();
   };
@@ -111,6 +118,11 @@ export default function ProductDetails({ product, onClose }: Props) {
                 {t('product.unavailable')}
               </p>
             )}
+            {product.stock != null && product.stock > 0 && product.available !== false && (
+              <p className="mt-3 rounded-xl bg-amber-400/20 px-3 py-2 text-sm font-bold text-amber-800 dark:text-amber-300">
+                {t('product.left', { n: product.stock })}
+              </p>
+            )}
             {inCart > 0 && (
               <p className="mt-3 text-sm font-semibold text-brand">
                 {t('product.inCart')}: {inCart} {t('cart.pcs')}
@@ -120,13 +132,13 @@ export default function ProductDetails({ product, onClose }: Props) {
         </div>
 
         <div className="flex items-center gap-3 border-t border-line bg-bg p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <QtyStepper value={qty} min={1} onChange={setQty} />
+          <QtyStepper value={Math.min(qty, Math.max(1, room))} min={1} max={room} onChange={setQty} />
           <button
             type="button"
             className="btn-primary flex-1"
             onClick={handleAdd}
           >
-            {product.available === false ? t('product.unavailable') : t('product.addFor', { sum: money(unitPrice * qty) })}
+            {product.available === false ? t('product.unavailable') : t('product.addFor', { sum: money(unitPrice * Math.min(qty, Math.max(1, room))) })}
           </button>
         </div>
       </div>

@@ -6,11 +6,13 @@ interface Props {
   value: number;
   onChange: (value: number) => void;
   min?: number;
+  /** Верхняя граница (остаток блюда); по умолчанию — MAX_QTY. */
+  max?: number;
   size?: 'sm' | 'md';
   className?: string;
 }
 
-export default function QtyStepper({ value, onChange, min = 0, size = 'md', className = '' }: Props) {
+export default function QtyStepper({ value, onChange, min = 0, max = MAX_QTY, size = 'md', className = '' }: Props) {
   const { t } = useI18n();
   const btn = size === 'md' ? 'h-11 w-11' : 'h-9 w-9';
   return (
@@ -35,7 +37,7 @@ export default function QtyStepper({ value, onChange, min = 0, size = 'md', clas
         type="button"
         className={`${btn} inline-flex items-center justify-center rounded-full bg-brand text-white shadow-sm transition active:scale-90 disabled:opacity-40`}
         onClick={() => onChange(value + 1)}
-        disabled={value >= MAX_QTY}
+        disabled={value >= Math.min(max, MAX_QTY)}
         aria-label={t('product.increase')}
       >
         <Plus size={size === 'md' ? 18 : 16} strokeWidth={2.5} />

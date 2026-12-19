@@ -16,6 +16,7 @@ import { registerReviewRoutes } from './reviews.js';
 import { registerShiftRoutes } from './shifts.js';
 import { registerPopularRoutes } from './popular.js';
 import { variantSchema, parseVariants } from './variants.js';
+import { stockBodySchema, stockData } from './stock.js';
 import { Prisma } from '@prisma/client';
 import { translateMenuText, TranslationRateLimitError, TranslationUnavailableError } from './integrations/translate.js';
 
@@ -235,6 +236,7 @@ app.get('/api/menu', async (_req, res) => {
         price: product.priceKgs,
         image: product.imageUrl ?? '',
         available: product.available,
+        stock: product.stock,
         vegetarian: product.vegetarian,
         spicy: product.spicy,
         popular: product.popular,
@@ -397,11 +399,29 @@ app.put('/api/admin/products/:id', requireAdmin, async (req, res) => {
   const parsed = productSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Проверьте данные блюда и цену.' });
   try {
-    const product = await prisma.product.update({ where: { id }, data: productData(parsed.data) });
+    // Если остаток считался, а блюдо вручную включили или выключили — счёт сбрасываем, чтобы флаг не спорил с числом.
+    const before = await prisma.product.findUnique({ where: { id }, select: { available: true, stock: true } });
+    const resetStock = before?.stock != null && before.available !== parsed.data.available;
+    const product = await prisma.product.update({ where: { id }, data: { ...productData(parsed.data), ...(resetStock ? { stock: null } : {}) } });
     res.json(product);
   } catch (error) {
     console.error('admin.product.update', error);
     res.status(400).json({ error: 'Не удалось сохранить блюдо. Проверьте категорию.' });
+  }
+});
+
+// Наличие блюда: «есть» / «осталось N» / «нет».
+app.patch('/api/admin/products/:id/stock', requireAdmin, async (req, res) => {
+  const id = getRouteId(req, res);
+  if (!id) return;
+  const parsed = stockBodySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Укажите «есть», «нет» или остаток числом.' });
+  try {
+    const product = await prisma.product.update({ where: { id }, data: stockData(parsed.data), select: { available: true, stock: true } });
+    res.json({ id, ...product });
+  } catch (error) {
+    console.error('admin.product.stock', error);
+    res.status(404).json({ error: 'Блюдо не найдено.' });
   }
 });
 
