@@ -11,7 +11,8 @@
     "db:seed": "tsx src/scripts/seed-menu.ts",
     "db:prune": "tsx src/scripts/seed-menu.ts --prune",
     "admin:create": "tsx src/scripts/create-admin.ts",
-    "demo:reset": "tsx src/scripts/demo-reset.ts"
+    "demo:reset": "tsx src/scripts/demo-reset.ts",
+    "clear:stats": "tsx src/scripts/clear-stats.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
