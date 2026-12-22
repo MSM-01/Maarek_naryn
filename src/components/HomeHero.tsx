@@ -35,7 +35,9 @@ const VIEWS = [
 export function ViewSwitcher() {
   const { t } = useI18n();
   const { pathname } = useLocation();
-  const current = pathname === '/' ? '' : pathname;
+  const homeView = useAppearance((s) => s.appearance.homeView);
+  const homePath = homeView === 'cards' ? '/cards' : homeView === 'book' ? '/book' : '/classic';
+  const current = pathname === '/' ? homePath : pathname;
   return (
     <nav aria-label={t('view.label')} className="flex gap-1.5 rounded-2xl border border-line bg-surface p-1">
       {VIEWS.map(({ to, key, icon: Icon }) => (

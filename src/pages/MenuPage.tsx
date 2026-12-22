@@ -9,7 +9,7 @@ import type { Product } from '../data/menu';
 import { useI18n } from '../i18n/useI18n';
 import { scrollToId } from '../lib/scroll';
 import { useMenuStore, useSections } from '../store/menu';
-import { HomeHero } from '../components/HomeHero';
+import { HomeHero, ViewSwitcher } from '../components/HomeHero';
 
 /** Высота липких шапки (64px) и ленты категорий (~62px). */
 const STICKY_OFFSET = 132;
@@ -100,6 +100,9 @@ export default function MenuPage() {
       )}
       <div className="px-4 pt-4 sm:px-5">
         <HomeHero />
+        <div className="mt-3">
+          <ViewSwitcher />
+        </div>
       </div>
       <div className="px-4 pb-1 pt-4 sm:px-5">
         <label className="relative block">
