@@ -89,6 +89,8 @@ export async function sendPush(
     Urgency: options.urgency ?? 'high',
   };
   if (options.topic) headers.Topic = options.topic;
-  const response = await fetch(target.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(10_000) });
+  // fetch в новых типах Node не принимает Buffer, поэтому передаём ArrayBuffer с теми же байтами.
+  const bytes = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer;
+  const response = await fetch(target.endpoint, { method: 'POST', headers, body: bytes, signal: AbortSignal.timeout(10_000) });
   return response.status;
 }
