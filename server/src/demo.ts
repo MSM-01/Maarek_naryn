@@ -1,4 +1,5 @@
 import { prisma } from './db.js';
+import { VAPID_SETTING_KEY } from './push.js';
 
 export const isDemoMode = () => process.env.DEMO_MODE === 'true';
 
@@ -13,7 +14,8 @@ export async function resetDemoData(): Promise<void> {
     prisma.activityLog.deleteMany({}),
     prisma.review.deleteMany({}),
     prisma.shift.deleteMany({}),
-    prisma.setting.deleteMany({}),
+    // Ключи пуш-уведомлений не трогаем: иначе подписки на телефонах перестанут работать.
+    prisma.setting.deleteMany({ where: { key: { not: VAPID_SETTING_KEY } } }),
     prisma.diningTable.updateMany({ data: { hallStatus: 'FREE' } }),
     prisma.product.deleteMany({ where: { externalId: { startsWith: 'dish-' } } }),
     prisma.product.updateMany({ data: { active: true, available: true, stock: null } }),
