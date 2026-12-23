@@ -6,6 +6,7 @@ import { BOOKING } from './restaurant.js';
 import { logActivity } from './activity.js';
 import { noteTableStatus } from './shifts.js';
 import { priceLine, splitKey } from './variants.js';
+import { notifyNewReservation } from './push.js';
 
 /**
  * Столы зала (название, вместимость) и брони столов.
@@ -324,6 +325,8 @@ export function registerReservationRoutes(app: Express, requireAdmin: RequestHan
         },
       });
       res.status(201).json({ id: reservation.id, status: reservation.status });
+      // Пуш на телефоны вошедших администраторов. Гость ответ уже получил, рассылка его не задерживает.
+      void notifyNewReservation(reservation);
     } catch (error) {
       console.error('reservations.create', error);
       res.status(500).json({ error: 'Не удалось отправить бронь. Позвоните нам.' });

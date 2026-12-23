@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ImagePlus, Languages, LogOut, Plus, RotateCcw, Save, Search, Trash2, X } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import AdminPush from '../components/AdminPush';
+import { disablePush } from '../lib/push';
 import AdminBookings from '../components/AdminBookings';
 import AdminWaiters from '../components/AdminWaiters';
 import AdminVariants, { type VariantForm } from '../components/AdminVariants';
@@ -351,6 +353,8 @@ export default function AdminPage() {
 
   const handleLogout = async () => {
     await runAction(async () => {
+      // Сначала отписываем этот телефон от пуша о бронях (пока сессия ещё действует).
+      await disablePush();
       await apiRequest<void>('/admin/logout', { method: 'POST' });
       setAuthenticated(false);
       setCatalog({ categories: [], products: [] });
@@ -769,6 +773,7 @@ export default function AdminPage() {
         </form>
       ) : (
         <div className="space-y-6">
+          <AdminPush />
           <div role="tablist" className="flex gap-1.5 rounded-2xl border border-line bg-surface p-1.5">
             {([['menu', 'Меню'], ['bookings', 'Брони'], ['waiters', 'Официанты'], ['reports', 'Отчёты'], ['view', 'Вид']] as const).map(([id, label]) => (
               <button

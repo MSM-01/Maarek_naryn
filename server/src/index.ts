@@ -15,6 +15,7 @@ import { registerExtraRoutes } from './extras.js';
 import { registerReviewRoutes } from './reviews.js';
 import { registerShiftRoutes } from './shifts.js';
 import { registerPopularRoutes } from './popular.js';
+import { registerPushRoutes } from './push.js';
 import { variantSchema, parseVariants } from './variants.js';
 import { stockBodySchema, stockData } from './stock.js';
 import { Prisma } from '@prisma/client';
@@ -111,12 +112,14 @@ const requireAdmin: express.RequestHandler = async (req, res, next) => {
   try {
     const session = await prisma.adminSession.findUnique({
       where: { tokenHash: hashToken(token) },
-      select: { adminId: true, expiresAt: true },
+      select: { id: true, adminId: true, expiresAt: true },
     });
     if (!session || session.expiresAt <= new Date()) {
       return res.status(401).json({ error: 'Сессия истекла. Войдите снова.' });
     }
     res.locals.adminId = session.adminId;
+    // Нужен, чтобы привязать подписку на пуш к этой сессии (выход удаляет и сессию, и подписку).
+    res.locals.sessionId = session.id;
     next();
   } catch (error) {
     console.error('admin.session.lookup', error);
@@ -527,6 +530,7 @@ registerExtraRoutes(app, requireAdmin);
 registerReviewRoutes(app, requireAdmin);
 registerShiftRoutes(app, requireAdmin);
 registerPopularRoutes(app, requireAdmin);
+registerPushRoutes(app, requireAdmin);
 
 app.listen(Number(process.env.PORT ?? 4000), () => {
   console.log(`QR menu API listening on port ${process.env.PORT ?? 4000}`);

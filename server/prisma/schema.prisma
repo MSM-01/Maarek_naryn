@@ -41,6 +41,7 @@ model AdminUser {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   sessions     AdminSession[]
+  pushSubscriptions PushSubscription[]
 }
 
 model AdminSession {
@@ -50,9 +51,29 @@ model AdminSession {
   admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime  @default(now())
+  pushSubscriptions PushSubscription[]
 
   @@index([adminId])
   @@index([expiresAt])
+}
+
+/// Подписка телефона на пуш о новых бронях. Живёт, пока жива сессия администратора:
+/// выход из админки или истёкшая сессия удаляют подписку (onDelete: Cascade).
+model PushSubscription {
+  id        String       @id @default(cuid())
+  endpoint  String       @unique
+  p256dh    String
+  auth      String
+  adminId   String
+  admin     AdminUser    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  sessionId String
+  session   AdminSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userAgent String       @default("")
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([adminId])
+  @@index([sessionId])
 }
 
 model Category {
